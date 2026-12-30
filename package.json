@@ -1,0 +1,62 @@
+{
+  "name": "billhorse",
+  "version": "0.1.0",
+  "description": "Validate, parse, generate and convert e-invoices: XRechnung, ZUGFeRD, Factur-X, Peppol, UBL, CII, FatturaPA, KSeF FA(3) and Facturae. Official SDK for the Billhorse API.",
+  "keywords": [
+    "e-invoice",
+    "e-invoicing",
+    "einvoice",
+    "e-rechnung",
+    "xrechnung",
+    "zugferd",
+    "factur-x",
+    "facturx",
+    "peppol",
+    "ubl",
+    "cii",
+    "en16931",
+    "fatturapa",
+    "ksef",
+    "facturae",
+    "invoice",
+    "validator"
+  ],
+  "homepage": "https://billhorse.com/docs/",
+  "bugs": "https://github.com/billhorse/billhorse-js/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/billhorse/billhorse-js.git"
+  },
+  "license": "MIT",
+  "author": "Billhorse <hello@billhorse.com> (https://billhorse.com)",
+  "type": "module",
+  "main": "./dist/cjs/index.js",
+  "types": "./dist/cjs/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/esm/index.js",
+      "require": "./dist/cjs/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "generate": "openapi-typescript openapi.yaml --default-non-nullable false --output src/openapi.ts",
+    "update-openapi": "node scripts/update-openapi.mjs && npm run generate",
+    "build": "node scripts/build.mjs",
+    "pretest": "npm run build",
+    "test": "tsc -p test && node --test \"test/*.test.mjs\"",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "openapi-typescript": "^7.13.0",
+    "typescript": "^5.9.3"
+  }
+}

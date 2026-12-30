@@ -1,0 +1,1652 @@
+openapi: 3.1.0
+info:
+  title: Billhorse API
+  version: 0.1.0
+  description: |
+    Validate, parse, repair, generate and convert e-invoices (XRechnung,
+    ZUGFeRD/Factur-X, Peppol BIS 3.0, EN 16931 UBL/CII), turn your own PDF into
+    a ZUGFeRD/Factur-X file without changing its layout (`/embed`), and turn any
+    PDF, Word, Excel or picture invoice into a finished e-invoice (`/einvoice`).
+
+    The same operations are available to AI agents as an MCP server at
+    `https://api.billhorse.com/mcp` — see https://billhorse.com/docs/mcp/.
+
+    **Quickstart** — validate a file in one call:
+    ```bash
+    curl -X POST https://api.billhorse.com/v1/validate \
+      -H "Authorization: Bearer $BILLHORSE_API_KEY" \
+      --data-binary @rechnung.pdf
+    ```
+    Every finding carries a rule id (e.g. `BR-DE-15`) with a human explanation
+    at `https://billhorse.com/regeln/<id>/` (also in EN and FR).
+  contact:
+    email: hello@billhorse.com
+    url: https://billhorse.com
+servers:
+  - url: https://api.billhorse.com/v1
+security:
+  - apiKey: []
+
+paths:
+  /validate:
+    post:
+      operationId: validateInvoice
+      summary: Validate an e-invoice
+      description: |
+        Accepts XRechnung/UBL/CII XML, Italian FatturaPA XML, Polish FA(3) XML, Spanish Facturae XML or a hybrid
+        ZUGFeRD/Factur-X PDF (raw bytes as request body). Returns a validation report with rule findings.
+        The file is processed in memory and never stored.
+
+        Quota: **free**. Validation costs no request units and keeps working
+        when the monthly quota is used up; only the rate limit applies.
+      parameters:
+        - $ref: "#/components/parameters/Lang"
+        - $ref: "#/components/parameters/Target"
+        - $ref: "#/components/parameters/Vida"
+      requestBody:
+        required: true
+        content:
+          application/xml:
+            schema: { type: string, format: binary }
+          application/pdf:
+            schema: { type: string, format: binary }
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: Validation report (also returned when the invoice is invalid — check `valid`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Report" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /parse:
+    post:
+      operationId: parseInvoice
+      summary: Parse an e-invoice into normalized JSON
+      description: |
+        Extracts the semantic invoice model (EN 16931 business terms) from
+        XML or hybrid PDF into a stable, format-independent JSON structure —
+        the same shape regardless of whether the input was UBL, CII, FatturaPA, FA(3), Facturae
+        or a ZUGFeRD PDF. Includes the validation report.
+
+        Quota: **1 request unit**.
+      parameters:
+        - $ref: "#/components/parameters/Lang"
+        - $ref: "#/components/parameters/Target"
+        - $ref: "#/components/parameters/Vida"
+      requestBody:
+        required: true
+        content:
+          application/xml:
+            schema: { type: string, format: binary }
+          application/pdf:
+            schema: { type: string, format: binary }
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: Normalized invoice plus validation report.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [invoice, report]
+                properties:
+                  invoice: { $ref: "#/components/schemas/Invoice" }
+                  report: { $ref: "#/components/schemas/Report" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "422":
+          description: Input could not be parsed as an e-invoice (no UBL/CII/ZUGFeRD structure found).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /generate:
+    post:
+      operationId: generateInvoice
+      summary: Generate an e-invoice from a JSON model
+      description: |
+        Build a standards-conformant EN 16931 e-invoice from a
+        JSON invoice model. Pick the output syntax with `format`: `cii`
+        (UN/CEFACT — the syntax embedded in ZUGFeRD/Factur-X; `/embed` puts it
+        into your PDF), `ubl` (OASIS
+        UBL), `peppol` (Peppol BIS Billing 3.0, a UBL CIUS — requires
+        seller/buyer electronic addresses to be routable), `xrechnung`
+        (XRechnung 3.0 UBL, the German KOSIT CIUS — needs a seller contact,
+        city, postcode and electronic address of both parties (an e-mail
+        address with scheme EM will do), payment means and a buyer
+        reference/Leitweg-ID), `xrechnung4` (preview of XRechnung
+        4.0 in UBL 2.5: based on the KoSIT draft of September 2026, may change
+        until the final version and must not be sent yet),
+        `nlcius` (Dutch SI-UBL 2.0), `fatturapa` (Italian FatturaPA; needs
+        `regimeFiscale` and usually `codiceDestinatario`), `fa3` (Polish FA(3)
+        for KSeF; the seller needs a Polish NIP, foreign currencies need
+        `exchangeRate`) or `facturae` (Spanish Facturae 3.2.2, unsigned; public
+        bodies need the three DIR3 codes).
+        Returns the XML document.
+
+        Quota: this operation counts as **2 request units** (validate is
+        free, parse counts as 1).
+      parameters:
+        - $ref: "#/components/parameters/TargetFormat"
+        - $ref: "#/components/parameters/RegimeFiscale"
+        - $ref: "#/components/parameters/CodiceDestinatario"
+        - $ref: "#/components/parameters/Natura"
+        - $ref: "#/components/parameters/ExchangeRate"
+        - $ref: "#/components/parameters/SplitPayment"
+        - $ref: "#/components/parameters/ExemptionBasis"
+        - $ref: "#/components/parameters/KsefNumber"
+        - $ref: "#/components/parameters/CreatedAt"
+        - $ref: "#/components/parameters/SellerSurnames"
+        - $ref: "#/components/parameters/BuyerSurnames"
+        - $ref: "#/components/parameters/OficinaContable"
+        - $ref: "#/components/parameters/OrganoGestor"
+        - $ref: "#/components/parameters/UnidadTramitadora"
+        - $ref: "#/components/parameters/CorrectionReason"
+        - $ref: "#/components/parameters/CorrectionMethod"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InvoiceModel" }
+      responses:
+        "200":
+          description: The generated e-invoice XML.
+          content:
+            application/xml:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "422":
+          description: "`format=fatturapa`, `format=fa3` or `format=facturae` needs values the model does not contain (`missing_values`). `detail` names them."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /convert:
+    post:
+      operationId: convertInvoice
+      summary: Convert an e-invoice into another syntax
+      description: |
+        Parse any e-invoice (UBL, CII, FatturaPA, FA(3), Facturae, or hybrid ZUGFeRD/Factur-X
+        PDF) into the canonical model and re-emit it in the target syntax set
+        by `format` (`cii`, `ubl`, `peppol`, `xrechnung`, `xrechnung4`, `nlcius`, `fatturapa`, `fa3` or `facturae`). Conversion
+        preserves what the source document carries; fields absent in the
+        source are filled with
+        defaults. Sub invoice lines and third party payments of the XRechnung
+        Extension (UBL) are kept with `format=xrechnung`; the result stays an
+        Extension. `format=xrechnung4` keeps third party payments only. Other
+        formats cannot hold them, the response header `Billhorse-Omitted` then
+        says what is missing, as it does for preceding invoices in `facturae`.
+        From ZUGFeRD / Factur-X EXTENDED, logistics service charges become
+        document level charges. Subtotals and information lines (BT-X-8 `GROUP`,
+        `INFORMATION`) are left out in every format and reported in the same
+        header. Fields that are new in EN 16931:2026 are not carried over yet,
+        except BG-34.
+
+        Quota: this operation counts as **2 request units** (validate is
+        free, parse counts as 1).
+      parameters:
+        - $ref: "#/components/parameters/TargetFormat"
+        - $ref: "#/components/parameters/RegimeFiscale"
+        - $ref: "#/components/parameters/CodiceDestinatario"
+        - $ref: "#/components/parameters/Natura"
+        - $ref: "#/components/parameters/ExchangeRate"
+        - $ref: "#/components/parameters/SplitPayment"
+        - $ref: "#/components/parameters/ExemptionBasis"
+        - $ref: "#/components/parameters/KsefNumber"
+        - $ref: "#/components/parameters/CreatedAt"
+        - $ref: "#/components/parameters/SellerSurnames"
+        - $ref: "#/components/parameters/BuyerSurnames"
+        - $ref: "#/components/parameters/OficinaContable"
+        - $ref: "#/components/parameters/OrganoGestor"
+        - $ref: "#/components/parameters/UnidadTramitadora"
+        - $ref: "#/components/parameters/CorrectionReason"
+        - $ref: "#/components/parameters/CorrectionMethod"
+      requestBody:
+        required: true
+        content:
+          application/xml:
+            schema: { type: string, format: binary }
+          application/pdf:
+            schema: { type: string, format: binary }
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: The converted e-invoice XML.
+          headers:
+            Billhorse-Omitted:
+              description: |
+                Only sent when the target format has no field for content of
+                the source: business group and number, e.g. `BG-DEX-01=13`
+                (sub invoice lines), `BG-DEX-09=2` (third party payments),
+                `BG-3=1` (preceding invoices, only `facturae`) or `BT-X-8=2`
+                (subtotals and information lines of ZUGFeRD EXTENDED).
+              schema: { type: string, example: "BG-DEX-01=13, BG-DEX-09=2" }
+          content:
+            application/xml:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "422":
+          description: Input could not be parsed as an e-invoice, or `format=fatturapa`, `format=fa3` or `format=facturae` needs values the invoice does not contain (`missing_values`). `detail` names them.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /convert/stripe:
+    post:
+      operationId: convertStripeInvoice
+      summary: Convert a Stripe invoice or credit note
+      description: |
+        Send the invoice object you loaded from Stripe and get a validated
+        e-invoice. Billhorse never calls Stripe and never needs a Stripe key.
+
+        Stripe does not know everything an e-invoice needs. `seller` and
+        `payment` come from your configuration. Buyer reference (BT-10) and
+        order number (BT-13) are read from the request, else from the metadata
+        of the invoice or of the expanded customer (`buyer_reference` or
+        `leitweg_id`; `order_reference`, `purchase_order` or `po_number`),
+        else from custom fields of the same name. `siren` and `peppol_id`
+        (`0204:04011000-12345-03`) are read there too.
+
+        - **Lines:** pass all of them in `lines.data`; Stripe includes only the first ones.
+        - **Tax rates:** current Stripe versions name them only by id. Pass the
+          objects in `taxRates`.
+        - **Discounts** become document-level allowances, **shipping** a charge.
+        - **Tiered or prorated lines** whose quantity × price is not the line
+          amount become one piece, with the quantity in the name.
+        - **Paid amounts and customer balance** reduce the amount due (BT-115).
+
+        A document with validation errors is never returned. Drafts, currencies
+        without two decimals, taxes other than VAT and invoices that contain a
+        balance from earlier invoices are refused.
+
+        Quota: this operation counts as **2 request units**.
+      parameters:
+        - $ref: "#/components/parameters/TargetFormat"
+        - $ref: "#/components/parameters/RegimeFiscale"
+        - $ref: "#/components/parameters/CodiceDestinatario"
+        - $ref: "#/components/parameters/Natura"
+        - $ref: "#/components/parameters/ExchangeRate"
+        - $ref: "#/components/parameters/SplitPayment"
+        - $ref: "#/components/parameters/ExemptionBasis"
+        - $ref: "#/components/parameters/KsefNumber"
+        - $ref: "#/components/parameters/CreatedAt"
+        - $ref: "#/components/parameters/SellerSurnames"
+        - $ref: "#/components/parameters/BuyerSurnames"
+        - $ref: "#/components/parameters/OficinaContable"
+        - $ref: "#/components/parameters/OrganoGestor"
+        - $ref: "#/components/parameters/UnidadTramitadora"
+        - $ref: "#/components/parameters/CorrectionReason"
+        - $ref: "#/components/parameters/CorrectionMethod"
+        - $ref: "#/components/parameters/Lang"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StripeConversion" }
+      responses:
+        "200":
+          description: The e-invoice XML, validated without errors.
+          content:
+            application/xml:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "422":
+          description: |
+            No e-invoice. `title` says why:
+            `missing_data` (`missing` lists every value to add),
+            `unsupported_invoice` (`detail` names the reason),
+            `invalid_result` (`findings` lists the violated rules) or
+            `missing_values` (values for a national format).
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/Problem" }
+                  - type: object
+                    properties:
+                      missing:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            field: { type: string, example: "invoice.customer_address.country" }
+                            term: { type: string, example: "BT-55" }
+                            hint: { type: string, example: "Country of the buyer, two letters." }
+                      findings:
+                        type: array
+                        items: { $ref: "#/components/schemas/Finding" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /embed:
+    post:
+      operationId: embedInvoice
+      summary: Turn your own PDF into a ZUGFeRD/Factur-X file
+      description: |
+        Send the invoice PDF your software already creates plus its data. You
+        get the same PDF back as a validated ZUGFeRD/Factur-X file: the pages
+        keep their layout, the data is embedded as CII XML. A normal PDF is
+        enough, Billhorse turns it into PDF/A-3. Fonts that are not embedded
+        in your PDF are replaced by metric-compatible ones.
+
+        This works for ZUGFeRD/Factur-X only. Every other format (XRechnung,
+        Peppol, FatturaPA, FA(3), Facturae) is plain XML without a layout, use
+        `/generate` for those.
+
+        `invoice` is either the model of `/generate` or a finished e-invoice as
+        XML text. CII is embedded unchanged and keeps its profile, other formats
+        are converted to CII first. Nothing is returned that would not pass:
+        the data is validated, and invoice number and total must appear in the
+        text of the PDF. If something is wrong, the `422` response says what.
+
+        Signed PDFs are refused, because any change breaks the signature. Embed
+        first, then sign. PDF and data are processed in memory and never stored.
+
+        You only have the file, not its data? `/einvoice` reads it with AI.
+
+        Quota: **5 request units**, counted only when a file is returned.
+      parameters:
+        - $ref: "#/components/parameters/Lang"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmbedRequest" }
+      responses:
+        "200":
+          description: The ZUGFeRD/Factur-X file (PDF/A-3 with embedded XML).
+          headers:
+            Billhorse-Pdf-Check:
+              description: |
+                Whether invoice number and total were found in the text of the
+                PDF: `passed`, `no-text` (the PDF has no text, e.g. a scan, so
+                nothing could be compared) or `skipped` (`skipPdfCheck`).
+              schema: { type: string, enum: [passed, no-text, skipped] }
+            Billhorse-Omitted:
+              description: |
+                Only sent when `invoice` was XML with content that CII cannot
+                hold: business group and number, e.g. `BG-DEX-01=13`.
+              schema: { type: string, example: "BG-DEX-01=13, BG-DEX-09=2" }
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "400":
+          description: |
+            Nothing was read. `title` says why: `empty_body`, `invalid_request`
+            (not the JSON described here) or `invalid_model` (`invoice` does not
+            match InvoiceModel).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "402":
+          description: Monthly quota exhausted (`quota_exceeded`).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "422":
+          description: |
+            No file. `title` says why:
+            `unparseable` (the XML in `invoice` is not a readable e-invoice),
+            `invalid_result` (`findings` lists the violated rules),
+            `pdf_mismatch` (`missing` lists what the PDF does not contain: `BT-1`
+            invoice number, `BT-112` total),
+            `unreadable_pdf` (no PDF, damaged or password-protected) or
+            `pdf_not_convertible` (`problems` lists the reasons, e.g. `signed`).
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/Problem" }
+                  - type: object
+                    properties:
+                      findings:
+                        type: array
+                        items: { $ref: "#/components/schemas/Finding" }
+                      missing:
+                        type: array
+                        items: { type: string, enum: [BT-1, BT-112] }
+                      problems:
+                        type: array
+                        items: { type: string, example: signed }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "501":
+          description: Self-hosted only. The PDF converter is not installed (`embedding_unavailable`).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /einvoice:
+    post:
+      operationId: createEinvoiceFromFile
+      summary: Turn any invoice file into a finished e-invoice (AI)
+      description: |
+        Send an invoice as PDF, Word, Excel or picture and get the finished
+        e-invoice back. Reading, converting, validating and embedding happen
+        inside, one call is enough.
+
+        **When `/embed` is the better choice:** if your software already has
+        the data of the invoice, send PDF and data to `/embed`. That costs less
+        and is more accurate, because nothing has to be read from the document.
+        `/einvoice` is for files whose data you do not have.
+
+        **Result:** `format=zugferd` (default) or `facturx` returns your
+        document as a PDF with the embedded data, the layout stays. Pictures,
+        Word and Excel files are turned into a PDF first. All other formats
+        return plain XML.
+
+        **If something is missing or uncertain**, you get no file but `422
+        input_needed`: `fields` names the values, `invoice` contains everything
+        that was read. Have a person check it, correct `invoice` and send it
+        again as JSON, for ZUGFeRD/Factur-X together with the file. That call
+        does not use the AI. Billhorse stores neither the file nor the data in
+        between.
+
+        **If the file already contains an e-invoice**, no AI runs. It comes back
+        unchanged when it already has the requested format, converted when it
+        has another one, or as `422 invalid_einvoice` when it violates rules.
+        `/repair` helps then.
+
+        Quota, `units` or `Billhorse-Units` says what was counted:
+
+        | Result | Request units |
+        |---|---|
+        | Finished file, read by AI | **15** for up to 3 pages, 4 more for each further page |
+        | `input_needed` or `not_an_invoice` after reading | **10** for up to 3 pages, 4 more for each further page |
+        | Finished file from the `invoice` you sent | **5** |
+        | Already an e-invoice, converted | **2** |
+        | Already an e-invoice, unchanged or with errors | 0 |
+        | Any other error | 0 |
+
+        The AI needs a paid plan (Starter, Pro, Business) or a credit balance, like
+        `/extract`. Limits: 30 pages, 10 MB per request, pictures 7 MB. Inside
+        JSON the file may have about 7 MB because of base64.
+
+        Data: processed in memory only and never stored. What the AI reads is
+        sent to the AI provider (Anthropic). Self-hosted installations need their
+        own `ANTHROPIC_API_KEY`; Word and Excel are not available there.
+      parameters:
+        - name: format
+          in: query
+          required: false
+          description: What you want back. `zugferd` (default) and `facturx` return a PDF with embedded data and are the same file. XML only are `cii`, `ubl`, `peppol`, `xrechnung`, `xrechnung4` (preview), `nlcius`, `fatturapa` (needs `regimeFiscale`), `fa3` and `facturae`.
+          schema:
+            type: string
+            enum: [zugferd, facturx, cii, ubl, peppol, xrechnung, xrechnung4, nlcius, fatturapa, fa3, facturae]
+            default: zugferd
+        - $ref: "#/components/parameters/Lang"
+        - $ref: "#/components/parameters/RegimeFiscale"
+        - $ref: "#/components/parameters/CodiceDestinatario"
+        - $ref: "#/components/parameters/Natura"
+        - $ref: "#/components/parameters/ExchangeRate"
+        - $ref: "#/components/parameters/SplitPayment"
+        - $ref: "#/components/parameters/ExemptionBasis"
+        - $ref: "#/components/parameters/KsefNumber"
+        - $ref: "#/components/parameters/CreatedAt"
+        - $ref: "#/components/parameters/SellerSurnames"
+        - $ref: "#/components/parameters/BuyerSurnames"
+        - $ref: "#/components/parameters/OficinaContable"
+        - $ref: "#/components/parameters/OrganoGestor"
+        - $ref: "#/components/parameters/UnidadTramitadora"
+        - $ref: "#/components/parameters/CorrectionReason"
+        - $ref: "#/components/parameters/CorrectionMethod"
+      requestBody:
+        required: true
+        description: The file itself, or JSON. The file type is recognized by its content.
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary, description: "PDF, DOCX, XLSX, DOC, XLS, PNG, JPEG, WebP or e-invoice XML" }
+          application/json:
+            schema: { $ref: "#/components/schemas/EinvoiceRequest" }
+      responses:
+        "200":
+          description: The finished e-invoice.
+          headers:
+            Billhorse-Source:
+              description: |
+                Where the data comes from: `ai` (read from the document),
+                `request` (your `invoice`), `converted` or `unchanged` (the file
+                already contained an e-invoice).
+              schema: { type: string, enum: [ai, request, converted, unchanged] }
+            Billhorse-Units:
+              description: Request units counted for this call. Not sent by self-hosted installations.
+              schema: { type: integer, example: 15 }
+            Billhorse-Pdf-Check:
+              description: Only for ZUGFeRD/Factur-X, see `/embed`.
+              schema: { type: string, enum: [passed, no-text, skipped] }
+            Billhorse-Omitted:
+              description: Only sent when the target format has no field for content of the source, see `/convert`.
+              schema: { type: string, example: "BG-DEX-01=13, BG-DEX-09=2" }
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+            application/xml:
+              schema: { type: string, format: binary }
+        "400":
+          description: |
+            Nothing was read. `title` says why: `empty_body`, `invalid_request`
+            (not the JSON described here), `invalid_model` (`invoice` does not
+            match InvoiceModel) or `unsupported_format`.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "402":
+          description: |
+            `ai_requires_paid_plan` or `quota_exceeded`, as for `/extract`.
+            Neither is counted.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415":
+          description: Not one of the supported file types (`unsupported_file`).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: |
+            No file. `title` says why:
+            `input_needed` (values are missing or uncertain, see
+            EinvoiceInputNeeded),
+            `not_an_invoice` (the AI found no invoice in the document),
+            `invalid_einvoice` (the file contains an e-invoice that violates
+            rules, `findings` lists them),
+            `invalid_result` (the e-invoice in the file lacks what the target
+            format requires, `findings` lists it),
+            `missing_values` (the national format needs further parameters),
+            `no_layout` (XML has no layout for ZUGFeRD/Factur-X),
+            `pdf_mismatch`, `unreadable_pdf` and `pdf_not_convertible` (see
+            `/embed`), `unreadable_file` (Word or Excel file that cannot be
+            opened) or `too_many_pages`.
+          content:
+            application/problem+json:
+              schema:
+                anyOf:
+                  - { $ref: "#/components/schemas/EinvoiceInputNeeded" }
+                  - { $ref: "#/components/schemas/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "501":
+          description: |
+            Self-hosted only: `ai_not_configured`, `office_unavailable` (no Word
+            and Excel) or `embedding_unavailable` (no PDF converter).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "502":
+          description: The AI could not read the document (`extraction_failed`). Not counted.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "503":
+          description: Word and Excel files cannot be converted right now (`office_busy`). Not counted, retry after the indicated time.
+          headers:
+            Retry-After: { schema: { type: integer }, description: Seconds. }
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /repair:
+    post:
+      operationId: repairInvoice
+      summary: Repair an e-invoice automatically (auto-fix)
+      description: |
+        Repairs everything that is **derivable** and re-validates the result
+        with the same engine: EN 16931 arithmetic (BT-106 … BT-115), the VAT
+        breakdown (BG-23) and VAT amounts, missing line prices/VAT from an
+        unambiguous breakdown, negative item prices (BR-27: the minus moves to
+        the quantity, the line amount stays; only if that amount confirms the
+        sign), exemption reasons that follow from the VAT category (AE/K/G), date and code spellings, country codes from VAT
+        ids, the specification identifier (BT-24).
+
+        Facts only the issuer knows (Leitweg-ID, IBAN, contact, VAT ids) are
+        **never invented**: they come back in `needsInput` with the business
+        terms that would resolve them. Supply them in `fields` (JSON body)
+        and call again. Every change is listed in `changes` (field, before,
+        after, source).
+
+        `fields` also corrects values that are already there. Line values
+        carry the line id (BT-126): `{"BT-129#2": "5"}`. Editable per line are
+        BT-129, BT-130, BT-146, BT-151, BT-152 and BT-153; the line amount,
+        VAT breakdown and totals follow. `remove` deletes optional header
+        values. An unknown line, a value that is not a number or a term that
+        cannot be edited returns 400.
+
+        The document is rebuilt from the canonical model (`rebuilt: true`):
+        all fields of EN 16931:2017 are carried over, other content is not. Sub
+        invoice lines and third party payments of the XRechnung Extension
+        (UBL) stay unchanged in `xrechnung` output, which then keeps the
+        Extension identifier; `xrechnung4` keeps third party payments only.
+        Other formats cannot hold them: `omitted` lists
+        what is missing, and BR-CO-16 reports an amount due that contains
+        third party payments. Sub invoice lines are not recalculated when
+        `fields` changes their line; BR-DEX-02 warns if the sum differs.
+        Output is XML; for a hybrid PDF input the repaired
+        XML is returned.
+
+        Body: the raw invoice (XML/PDF), or JSON
+        `{"invoice": "<xml>", "format"?: "…", "fields"?: {"BT-10": "…"}, "remove"?: ["BT-13"]}`
+        (use `invoiceBase64` for PDFs). Default `format` = the input's
+        flavor (XRechnung inputs are rebuilt as XRechnung UBL).
+
+        Quota: **2 request units**.
+      parameters:
+        - $ref: "#/components/parameters/Lang"
+        - $ref: "#/components/parameters/Format"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RepairRequest" }
+          application/xml:
+            schema: { type: string, format: binary }
+          application/pdf:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: Repair outcome incl. repaired XML and both reports.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RepairOutcome" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "422":
+          description: Input could not be parsed as an e-invoice.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /extract:
+    post:
+      operationId: extractInvoice
+      summary: Turn a plain PDF, scan or photo into an e-invoice (AI)
+      description: |
+        For invoices that exist only as a PDF or image. An AI model reads the
+        document into the EN 16931 model; the result is generated in the
+        requested syntax and **validated by the deterministic engine**.
+        Hybrid PDFs (ZUGFeRD/Factur-X) and XML inputs are read directly,
+        without AI (`source: "embedded"`).
+
+        `needsReview` lists the business terms the model was unsure about or
+        that a validation finding concerns — show them to a person before
+        booking. Amounts are never silently corrected; run `/repair`
+        explicitly if you want derived values recomputed.
+
+        This endpoint is for data you want to process or book. To get a
+        finished e-invoice to send, use `/einvoice`.
+
+        Documents without line items (e.g. ZUGFeRD BASIC WL) get one summary
+        line per VAT rate, because EN 16931 requires at least one line;
+        `needsReview` then contains `BG-25`. The line name follows `lang`.
+
+        Data: the document is sent to the AI provider (Anthropic) for
+        processing and not stored. Self-hosted installations enable this
+        endpoint with their own `ANTHROPIC_API_KEY`; without it the endpoint
+        answers 501.
+
+        Plans: AI extraction needs a paid plan (Starter, Pro, Business) or a credit
+        balance; free-plan keys get `402 ai_requires_paid_plan` with a link
+        to upgrade, and nothing is counted. Hybrid PDFs and XML (read without
+        AI) work on every plan.
+
+        Quota: **10 request units** for up to 3 pages, **4 more for each
+        further page** (4 pages = 14, 10 pages = 38, 30 pages = 118). An image
+        counts as one page. Hybrid PDFs and XML always count as 10. `units` in
+        the response says what was counted.
+
+        Limit: **30 pages** per PDF when the AI reads it. Longer PDFs and
+        PDFs whose pages cannot be counted (password-protected, damaged) get
+        `422`, and nothing is counted. Self-hosted installations have
+        neither the page limit nor the quota.
+      parameters:
+        - $ref: "#/components/parameters/Lang"
+        - $ref: "#/components/parameters/Format"
+      requestBody:
+        required: true
+        content:
+          application/pdf:
+            schema: { type: string, format: binary }
+          image/png:
+            schema: { type: string, format: binary }
+          image/jpeg:
+            schema: { type: string, format: binary }
+          image/webp:
+            schema: { type: string, format: binary }
+          application/xml:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: Extracted e-invoice, its normalized data and validation report.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExtractResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "402":
+          description: |
+            `ai_requires_paid_plan` — the key belongs to a free account; AI
+            extraction needs Starter, Pro, Business or credits
+            (https://console.billhorse.com/pricing). `quota_exceeded` — the
+            rest of the monthly quota plus credits does not cover the units
+            this document costs; `detail` states both numbers. Neither is
+            counted.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415":
+          description: Not a PDF, PNG, JPEG, WebP or e-invoice XML.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: |
+            `too_many_pages` — the PDF has more than 30 pages.
+            `unreadable_pdf` — its pages cannot be counted because it is
+            password-protected or damaged. Neither is counted.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "501":
+          description: AI extraction is not configured on this server.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "502":
+          description: The AI provider failed or returned no usable result.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /recipient:
+    get:
+      operationId: lookupRecipient
+      summary: Look up which formats a Peppol recipient receives
+      description: |
+        Asks the Peppol network whether a participant is registered and which
+        document types it receives. `formats` lists the ones this API reads and
+        writes, by the names used in `?format=` and `?target=`.
+
+        In an invoice, the identifier is the electronic address of the buyer
+        (BT-49) with its scheme. Only this identifier is sent to the network,
+        never invoice content. Answers are cached for up to an hour.
+
+        A registration says what the network delivers. It does not replace an
+        agreement with the recipient. Billhorse does not send invoices.
+
+        Self-hosted: needs DNS and outgoing HTTPS; `BILLHORSE_PEPPOL_SML=off`
+        switches the endpoint off (501).
+
+        Quota: **1 request unit**.
+      parameters:
+        - name: id
+          in: query
+          required: true
+          description: "Participant identifier, scheme and value separated by a colon."
+          schema: { type: string, example: "0208:0848934496" }
+      responses:
+        "200":
+          description: The registration. A participant that is not registered also returns 200, with `registered` false.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Recipient" }
+        "400":
+          description: "`invalid_participant`: not an identifier of the form scheme:value."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "501":
+          description: "`recipient_lookup_unavailable`: switched off on this server."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "502":
+          description: "`peppol_unreachable`: the directory or the recipient's publisher did not answer. Try again later."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /health:
+    get:
+      operationId: health
+      summary: Service health and engine version
+      security: []
+      responses:
+        "200":
+          description: Service is up.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, const: ok }
+                  engine: { type: string, example: "billhorse-core 0.1.0" }
+                  ruleset: { type: string, example: "2026.12.14" }
+
+components:
+  parameters:
+    Target:
+      name: target
+      in: query
+      required: false
+      description: |
+        What the recipient expects: a country (`BE`), a format name (`peppol`)
+        or `auto` for the country of the buyer. Adds `target` to the report:
+        whether the format is accepted, otherwise a suggested format and what is
+        still missing for it. Billhorse never converts on its own. Any other
+        value returns 400 `unknown_target`.
+      schema: { type: string, example: BE }
+
+    Vida:
+      name: vida
+      in: query
+      required: false
+      description: |
+        Adds `vida` to the report: a preview of the EU rules for cross-border
+        B2B invoices from 1 July 2030 (VAT in the Digital Age, Directive (EU)
+        2025/516). It never adds findings and never changes `valid`.
+      schema: { type: boolean, default: false }
+
+    Lang:
+      name: lang
+      in: query
+      required: false
+      description: |
+        Language of finding messages: `en` (default), `de`, `fr`, `nl` or `sk`. Rule ids
+        and structured fields (`expected`, `actual`, `found`) are language-
+        neutral — pass the message straight to your end users.
+      schema:
+        type: string
+        enum: [en, de, fr, it, es, pl, nl, sk]
+        default: en
+
+    Format:
+      name: format
+      in: query
+      required: false
+      description: Target output syntax for repair/extract. `cii` (UN/CEFACT, default), `ubl` (OASIS UBL), `peppol` (Peppol BIS Billing 3.0), `xrechnung` (XRechnung 3.0 UBL, German KOSIT CIUS), `xrechnung4` (preview of XRechnung 4.0 in UBL 2.5, not in force yet) or `nlcius` (Dutch SI-UBL 2.0).
+      schema:
+        type: string
+        enum: [cii, ubl, peppol, xrechnung, xrechnung4, nlcius]
+        default: cii
+
+    TargetFormat:
+      name: format
+      in: query
+      required: false
+      description: Target format for generate/convert. `cii` (UN/CEFACT, default), `ubl` (OASIS UBL), `peppol` (Peppol BIS Billing 3.0), `xrechnung` (XRechnung 3.0 UBL, German KOSIT CIUS), `xrechnung4` (preview of XRechnung 4.0 in UBL 2.5, not in force yet), `nlcius` (Dutch SI-UBL 2.0), `fatturapa` (Italian FatturaPA 1.2, FPR12 or FPA12), `fa3` (Polish FA(3) for KSeF) or `facturae` (Spanish Facturae 3.2.2, unsigned).
+      schema:
+        type: string
+        enum: [cii, ubl, peppol, xrechnung, xrechnung4, nlcius, fatturapa, fa3, facturae]
+        default: cii
+
+    RegimeFiscale:
+      name: regimeFiscale
+      in: query
+      required: false
+      description: Only for `format=fatturapa`, required there. Tax regime of the seller, e.g. `RF01` (ordinary). EN 16931 has no such field, and Billhorse does not guess it.
+      schema: { type: string, example: RF01 }
+
+    CodiceDestinatario:
+      name: codiceDestinatario
+      in: query
+      required: false
+      description: Only for `format=fatturapa`. Recipient code of the buyer, seven characters, or six for public bodies (this selects FPA12). `0000000` if the buyer has none. May be omitted when the buyer is abroad (`XXXXXXX` is set) or the source is itself a FatturaPA with a code.
+      schema: { type: string, example: ABC1234 }
+
+    Natura:
+      name: natura
+      in: query
+      required: false
+      description: Only for `format=fatturapa`. Natura code for lines without VAT when the VAT category does not determine it, e.g. `N2.2`.
+      schema: { type: string, example: N2.2 }
+
+    ExchangeRate:
+      name: exchangeRate
+      in: query
+      required: false
+      description: Only for `format=fa3`, required there when the invoice currency is not PLN and the source carries no VAT amount in PLN. Zloty per unit of the invoice currency. Billhorse does not look up rates.
+      schema: { type: string, example: "4.2512" }
+
+    SplitPayment:
+      name: splitPayment
+      in: query
+      required: false
+      description: Only for `format=fa3`. Whether the split payment mechanism (mechanizm podzielonej płatności) applies. Written as "no" when omitted, unless the invoice notes it.
+      schema: { type: boolean }
+
+    ExemptionBasis:
+      name: exemptionBasis
+      in: query
+      required: false
+      description: Only for `format=fa3`. Legal basis of a VAT exemption, needed for exempt lines when the invoice does not state a reason.
+      schema: { type: string }
+
+    KsefNumber:
+      name: ksefNumber
+      in: query
+      required: false
+      description: Only for `format=fa3` and corrections. KSeF number of the corrected invoice, or `none` if it was issued outside KSeF.
+      schema: { type: string }
+
+    SellerSurnames:
+      name: sellerSurnames
+      in: query
+      required: false
+      description: "Only for `format=facturae`. Surnames of the seller, exactly as they end the name. Needed for natural persons whose name has more than two words."
+      schema: { type: string, example: "García López" }
+
+    BuyerSurnames:
+      name: buyerSurnames
+      in: query
+      required: false
+      description: "Only for `format=facturae`. Surnames of the buyer, exactly as they end the name. Needed for natural persons whose name has more than two words."
+      schema: { type: string, example: "García López" }
+
+    OficinaContable:
+      name: oficinaContable
+      in: query
+      required: false
+      description: "Only for `format=facturae`. DIR3 code of the Oficina contable. Invoices to Spanish public bodies need all three units."
+      schema: { type: string, example: "L01280796" }
+
+    OrganoGestor:
+      name: organoGestor
+      in: query
+      required: false
+      description: "Only for `format=facturae`. DIR3 code of the Órgano gestor."
+      schema: { type: string, example: "L01280796" }
+
+    UnidadTramitadora:
+      name: unidadTramitadora
+      in: query
+      required: false
+      description: "Only for `format=facturae`. DIR3 code of the Unidad tramitadora."
+      schema: { type: string, example: "L01280796" }
+
+    CorrectionReason:
+      name: correctionReason
+      in: query
+      required: false
+      description: "Only for `format=facturae`. Required for corrections and credit notes. Reason code of the format, 01 to 16 or 80 to 85."
+      schema: { type: string, example: "83" }
+
+    CorrectionMethod:
+      name: correctionMethod
+      in: query
+      required: false
+      description: "Only for `format=facturae`. Corrections only. 01 replaces the whole invoice, 02 states the difference (default for credit notes), 03 volume discount, 04 authorised by the tax agency. Required for corrected invoices (384)."
+      schema: { type: string, example: "02" }
+
+    CreatedAt:
+      name: createdAt
+      in: query
+      required: false
+      description: Only for `format=fa3`. Creation time written to the file (UTC). Defaults to the time of the request.
+      schema: { type: string, format: date-time }
+
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      description: API key, issued per tenant. Sandbox keys are free.
+
+  responses:
+    BadRequest:
+      description: Malformed request (empty body, unsupported content).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Unauthorized:
+      description: Missing or invalid API key.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    TooLarge:
+      description: Body exceeds the size limit (10 MB).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    RateLimited:
+      description: Rate limit exceeded. Retry after the indicated interval.
+      headers:
+        Retry-After: { schema: { type: integer }, description: Seconds. }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+    Problem:
+      type: object
+      description: RFC 9457 problem details.
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+
+    Report:
+      type: object
+      description: Validation report. `valid` is true iff no finding has severity `error`.
+      required: [valid, input, profile, findings, counts, engine, ruleset]
+      properties:
+        valid: { type: boolean }
+        input: { type: string, enum: [xml, pdf] }
+        syntax: { type: string, example: "UBL", description: "UBL, CII (UN/CEFACT), FatturaPA, FA (KSeF) or Facturae." }
+        docType: { type: string, example: "Rechnung" }
+        profile: { $ref: "#/components/schemas/ProfileInfo" }
+        meta: { $ref: "#/components/schemas/ReportMeta" }
+        findings:
+          type: array
+          items: { $ref: "#/components/schemas/Finding" }
+        counts:
+          type: object
+          properties:
+            error: { type: integer }
+            warning: { type: integer }
+            info: { type: integer }
+        engine: { type: string, example: "billhorse-core 0.1.0" }
+        ruleset:
+          type: string
+          example: "2026.12.14"
+          description: >-
+            Ruleset version (calendar-based YYYY.MM) that produced this report.
+            Independent of the engine semver; bumps when validation rules are
+            added, changed or tightened. Log it to keep validation outcomes
+            reproducible.
+        target: { $ref: "#/components/schemas/TargetCheck" }
+        vida: { $ref: "#/components/schemas/VidaCheck" }
+
+    VidaCheck:
+      type: object
+      description: >-
+        What the EU rules from 1 July 2030 would mean for this invoice. Only
+        with `vida=true`. Whatever the invoice does not say is reported as
+        open, not guessed. Not tax advice.
+      required: [appliesFrom, scope, reason, missing, open]
+      properties:
+        appliesFrom: { type: string, format: date, example: "2030-07-01" }
+        scope:
+          type: string
+          enum: [likely, "no", unclear]
+          description: Whether the supply would have to be reported.
+        reason:
+          type: string
+          enum: [intraCommunitySupply, reverseCharge, domestic, outsideEu, sellerVat, countryUnknown, categoryContradicts, categoryUnclear, sellerOutsideEu, northernIreland]
+          description: |
+            Why. `intraCommunitySupply` and `reverseCharge` go with `likely`;
+            `domestic`, `outsideEu` and `sellerVat` with `no`; the others with
+            `unclear`. Countries come from the VAT identifiers, otherwise from
+            the addresses.
+        missing:
+          type: array
+          items: { type: string }
+          example: [BT-84]
+          description: Business terms the report needs and the invoice does not contain. Empty when `scope` is `no`.
+        deadline:
+          type: object
+          description: Invoice deadline of 10 days after the supply. Omitted when `scope` is `no`.
+          required: [status]
+          properties:
+            status:
+              type: string
+              enum: [met, missed, unknown]
+              description: "`unknown`: no supply date, a prepayment, a correction or a credit note."
+            supplyDate: { type: string, format: date, description: "BT-72, otherwise the end of the invoicing period BT-74." }
+            latestIssueDate: { type: string, format: date }
+        open:
+          type: array
+          description: |
+            Points somebody has to look at. `format`: not an EN 16931 invoice.
+            `triangular`: the goods go to a third member state. `prepayment`: the
+            deadline runs from the payment. `summaryInvoice`: late as a single
+            invoice, in time as a summary invoice of the month.
+            `paymentAccount`: no account given, the payment method may not need one.
+          items: { type: string, enum: [format, triangular, prepayment, summaryInvoice, paymentAccount] }
+
+    TargetCheck:
+      type: object
+      description: >-
+        Whether the recipient accepts the format of the file. Countries stand for
+        domestic invoices between businesses; public bodies may require more.
+      required: [status, accepted]
+      properties:
+        country: { type: string, example: "BE", description: "Omitted when a format was asked for or the buyer has no country." }
+        domestic: { type: boolean, description: "Whether the seller is in the same country. National mandates usually cover domestic invoices only." }
+        status:
+          type: string
+          enum: [accepted, convert, unsupported, unknown]
+          description: |
+            `accepted`: the format fits. `convert`: another format is expected,
+            see `suggestion`. `unsupported`: the country has rules Billhorse
+            neither checks nor writes yet. `unknown`: no requirement on file.
+        accepted: { type: array, items: { type: string }, description: "Accepted formats by their `format` names, the usual one first.", example: [peppol] }
+        suggestion:
+          type: object
+          required: [format, missingValues, errors, findings]
+          properties:
+            format: { type: string, example: peppol, description: "Value for `/convert?format=`." }
+            missingValues: { type: array, items: { type: string }, description: "Values the format requires and the invoice does not contain." }
+            errors: { type: array, items: { type: string }, description: "Rules the converted file would violate.", example: [PEPPOL-EN16931-R010] }
+            findings: { type: array, items: { $ref: "#/components/schemas/Finding" }, description: "The same violations in full, with message in the requested `lang`." }
+
+    Recipient:
+      type: object
+      required: [id, registered, formats, documentTypes]
+      properties:
+        id: { type: string, example: "0208:0848934496" }
+        registered: { type: boolean }
+        formats:
+          type: array
+          description: "Formats of this API the recipient receives, the usual one first."
+          items:
+            type: object
+            required: [format, invoice, creditNote]
+            properties:
+              format: { type: string, enum: [peppol, xrechnung, nlcius, ubl, cii] }
+              invoice: { type: boolean }
+              creditNote: { type: boolean }
+        documentTypes:
+          type: array
+          items: { type: string }
+          description: "Every document type the recipient is registered for, as Peppol identifiers."
+
+    ProfileInfo:
+      type: object
+      required: [label, en16931, xrechnung]
+      properties:
+        label: { type: string, example: "XRechnung 3.0" }
+        customizationId: { type: string }
+        en16931: { type: boolean, description: "Profile claims EN 16931 conformance." }
+        xrechnung: { type: boolean, description: "German XRechnung rules (BR-DE) were applied." }
+        peppol: { type: boolean, description: "Peppol BIS Billing 3.0 detected — the PEPPOL-* rules were applied (50 rules, plus the national rules of the seller's country). Omitted when false." }
+        nlcius: { type: boolean, description: "Dutch SI-UBL 2.0 (NLCIUS) detected — the BR-NL rules were applied. Omitted when false." }
+        aeat: { type: boolean, description: "Spanish UBL specification of the tax agency AEAT detected — BH-ES-17 to BH-ES-19 were applied on top of EN 16931. Omitted when false." }
+        uncheckedSpecification:
+          type: string
+          example: "urn:cen.eu:en16931:2017#compliant#urn:efactura.mfinante.ro:CIUS-RO:1.0.1"
+          description: |
+            Specification identifier (BT-24) of a national rule set Billhorse
+            does not know. The invoice was checked against EN 16931 only; the
+            report also carries the warning `BH-PROFILE-04`. Omitted otherwise.
+        national:
+          type: string
+          enum: [fatturapa, fa3, facturae]
+          description: |
+            National format that is not an EN 16931 syntax. Its own rules were
+            applied instead of EN 16931 (FatturaPA: the SDI-* controls, FA(3): the BH-PL-* checks, Facturae: the BH-ES-* checks), and
+            `en16931` is false. `/repair` does not support it. Omitted otherwise.
+        extension: { type: boolean, description: "XRechnung Extension detected." }
+        lite: { type: boolean, description: "Reduced ZUGFeRD profile (MINIMUM/BASIC WL)." }
+
+    ReportMeta:
+      type: object
+      description: Key invoice data extracted for display purposes.
+      properties:
+        number: { type: string, example: "RE-2026-0815" }
+        issueDate: { type: string, example: "2026-06-15" }
+        currency: { type: string, example: "EUR" }
+        seller: { type: string }
+        buyer: { type: string }
+        buyerReference: { type: string }
+        lineCount: { type: integer }
+        lineTotal: { type: string, example: "150.00" }
+        taxTotal: { type: string, example: "28.50" }
+        grandTotal: { type: string, example: "178.50" }
+        due: { type: string, example: "178.50" }
+
+    Finding:
+      type: object
+      required: [id, severity, message]
+      properties:
+        id:
+          type: string
+          example: "BR-DE-15"
+          description: |
+            Rule id (EN 16931 `BR-*`/`BR-CO-*`, XRechnung `BR-DE-*`, Peppol
+            `PEPPOL-*`, Billhorse `BH-*`). Human explanation: `https://billhorse.com/regeln/<id>/`.
+        severity: { type: string, enum: [error, warning, info] }
+        message: { type: string, description: "Human-readable message in the requested language (`lang` query parameter, default English)." }
+        detail: { type: string, description: "Technical detail (e.g. XML parser error)." }
+        expected: { type: string, description: "Computed value (arithmetic rules)." }
+        actual: { type: string, description: "Stated value (arithmetic rules)." }
+        found: { type: string, description: "Offending value." }
+
+    InvoiceLine:
+      type: object
+      properties:
+        id: { type: string, description: "BT-126" }
+        net: { type: string, description: "BT-131, decimal string" }
+        name: { type: string, description: "BT-153" }
+        quantity: { type: string, description: "BT-129, decimal string" }
+        unitCode: { type: string, description: "BT-130, UN/ECE Rec 20 (e.g. C62, HUR)" }
+        netPrice: { type: string, description: "BT-146, decimal string" }
+        priceBaseQuantity: { type: string, description: "BT-149, decimal string: the quantity netPrice refers to (e.g. 100). Omitted when the invoice does not state one." }
+        vatCategory: { type: string, description: "BT-151" }
+        vatRate: { type: string, description: "BT-152, percent" }
+        subLines:
+          type: array
+          items: { $ref: "#/components/schemas/InvoiceLine" }
+          description: "BG-DEX-01, sub invoice lines of the XRechnung Extension (UBL), nested on all levels. They break this line down: their amounts are already part of its net and must not be added to the totals. Omitted when there are none."
+        status: { type: string, enum: [GROUP, INFORMATION], description: "BT-X-8, only in ZUGFeRD / Factur-X EXTENDED: a subtotal or an information line. Its amounts are not part of the totals. Omitted for ordinary lines." }
+
+    Invoice:
+      type: object
+      description: Normalized EN 16931 semantic model — identical shape for UBL, CII and PDF inputs.
+      required: [docType, seller, buyer, totals, lines, vat]
+      properties:
+        number: { type: string, description: "BT-1" }
+        issueDate: { type: string, description: "BT-2, ISO 8601" }
+        typeCode: { type: string, description: "BT-3, UNTDID 1001", example: "380" }
+        currency: { type: string, description: "BT-5, ISO 4217" }
+        buyerReference: { type: string, description: "BT-10 (Leitweg-ID for German public buyers)" }
+        orderReference: { type: string, description: "BT-13, purchase order number. Peppol requires BT-10 or BT-13." }
+        customizationId: { type: string, description: "BT-24" }
+        docType: { type: string, enum: [invoice, creditNote] }
+        seller: { $ref: "#/components/schemas/Party" }
+        buyer: { $ref: "#/components/schemas/Party" }
+        hasPaymentMeans: { type: boolean, description: "BG-16 present" }
+        dueDate: { type: string, description: "BT-9, ISO 8601" }
+        paymentTerms: { type: string, description: "BT-20. A German cash discount is a line of its own: `#SKONTO#TAGE=14#PROZENT=3.00#`" }
+        deliveryDate: { type: string, description: "BT-72, actual delivery date, ISO 8601" }
+        periodStart: { type: string, description: "BT-73, start of the invoicing period (BG-14), ISO 8601" }
+        periodEnd: { type: string, description: "BT-74, end of the invoicing period (BG-14), ISO 8601" }
+        paymentAccountIds: { type: array, items: { type: string }, description: "BT-84 (IBAN for SEPA credit transfer)" }
+        totals: { $ref: "#/components/schemas/Totals" }
+        lines:
+          type: array
+          items: { $ref: "#/components/schemas/InvoiceLine" }
+        vat:
+          type: array
+          description: VAT breakdown (BG-23).
+          items:
+            type: object
+            properties:
+              category: { type: string, description: "BT-118 (S, Z, E, AE, …)" }
+              rate: { type: string, description: "BT-119, percent" }
+              taxable: { type: string, description: "BT-116" }
+              tax: { type: string, description: "BT-117" }
+              exemptionReason: { type: string, description: "BT-120" }
+        precedingInvoices:
+          type: array
+          description: Preceding invoice references (BG-3), e.g. the invoice a credit note corrects. Omitted when empty.
+          items:
+            type: object
+            properties:
+              number: { type: string, description: "BT-25" }
+              issueDate: { type: string, description: "BT-26, ISO 8601" }
+
+    Party:
+      type: object
+      properties:
+        name: { type: string, description: "BT-27 / BT-44" }
+        country: { type: string, description: "BT-40 / BT-55, ISO 3166-1" }
+        addressLine: { type: string, description: "BT-35 / BT-50" }
+        city: { type: string, description: "BT-37 / BT-52" }
+        postcode: { type: string, description: "BT-38 / BT-53" }
+        vatId: { type: string, description: "BT-31 / BT-48" }
+        taxNumber: { type: string, description: "BT-32" }
+        identifier: { type: string, description: "BT-29 / BT-46 (e.g. GLN or supplier number)" }
+        identifierScheme: { type: string, description: "ISO 6523 ICD, e.g. 0088 = GLN" }
+        legalId: { type: string, description: "BT-30 / BT-47 (e.g. SIREN/SIRET)" }
+        legalIdScheme: { type: string, description: "ISO 6523 ICD, e.g. 0002 = SIREN" }
+        contactName: { type: string, description: "BT-41" }
+        contactPhone: { type: string, description: "BT-42" }
+        contactEmail: { type: string, description: "BT-43" }
+        electronicAddress: { type: string, description: "BT-34 / BT-49 (Peppol EndpointID)" }
+        electronicAddressScheme: { type: string, description: "Scheme of the electronic address, e.g. 0208 = Belgian enterprise number", example: "0208" }
+
+    Totals:
+      type: object
+      description: All amounts as decimal strings to avoid float precision issues.
+      properties:
+        lineTotal: { type: string, description: "BT-106" }
+        allowanceTotal: { type: string, description: "BT-107" }
+        chargeTotal: { type: string, description: "BT-108" }
+        netTotal: { type: string, description: "BT-109" }
+        taxTotal: { type: string, description: "BT-110" }
+        grandTotal: { type: string, description: "BT-112" }
+        prepaid: { type: string, description: "BT-113" }
+        rounding: { type: string, description: "BT-114" }
+        due: { type: string, description: "BT-115" }
+
+    EmbedRequest:
+      type: object
+      required: [pdfBase64, invoice]
+      additionalProperties: false
+      properties:
+        pdfBase64:
+          type: string
+          format: byte
+          description: Your invoice PDF, base64-encoded. The whole request may have 10 MB, so the PDF about 7 MB.
+        invoice:
+          description: The invoice data, as the model of `/generate` or as an e-invoice in XML.
+          oneOf:
+            - { $ref: "#/components/schemas/InvoiceModel" }
+            - { type: string, description: "CII, UBL, FatturaPA, FA(3) or Facturae XML" }
+        skipPdfCheck:
+          type: boolean
+          default: false
+          description: |
+            Embed even if invoice number and total are not found in the text of
+            the PDF. Only for PDFs that are known to show the same invoice.
+
+    EinvoiceRequest:
+      type: object
+      additionalProperties: false
+      description: The file, or the corrected data of an `input_needed` answer. For XML formats `invoice` is enough, ZUGFeRD/Factur-X needs both.
+      properties:
+        fileBase64:
+          type: string
+          format: byte
+          description: The invoice file, base64-encoded, about 7 MB at most.
+        invoice:
+          description: The corrected `invoice` of the answer. The AI does not run again.
+          allOf:
+            - { $ref: "#/components/schemas/InvoiceModel" }
+        skipPdfCheck:
+          type: boolean
+          default: false
+          description: See EmbedRequest.
+
+    EinvoiceInputNeeded:
+      description: The answer `input_needed` of `/einvoice`.
+      allOf:
+        - { $ref: "#/components/schemas/Problem" }
+        - type: object
+          required: [source, fields, findings, missingValues, invoice]
+          properties:
+            source: { type: string, enum: [ai, request] }
+            units: { type: integer, example: 10, description: Request units counted for this call. }
+            pages: { type: integer, example: 1 }
+            fields:
+              type: array
+              description: The values to check.
+              items:
+                type: object
+                properties:
+                  term: { type: string, example: BT-9, description: "Business term, line values with the line id: `BT-129#2`." }
+                  path: { type: [string, "null"], example: dueDate, description: "Where the value is in `invoice`. `[]` stands for every entry of a list, `null` means there is no single place." }
+                  reason:
+                    type: string
+                    enum: [missing, uncertain, not-in-document, rule]
+                    description: |
+                      `missing`: not found. `uncertain`: the AI was not sure.
+                      `not-in-document`: number or total are not in the text of
+                      the document. `rule`: the value violates `rules`.
+                  rules:
+                    type: array
+                    items: { type: string, example: BR-CO-15 }
+            findings:
+              type: array
+              items: { $ref: "#/components/schemas/Finding" }
+            missingValues:
+              type: array
+              description: What a national format needs in addition, by the name of its query parameter or field.
+              items: { type: string }
+            invoice: { $ref: "#/components/schemas/InvoiceModel" }
+
+    RepairRequest:
+      type: object
+      properties:
+        invoice: { type: string, description: "The invoice as XML text" }
+        invoiceBase64: { type: string, description: "Alternatively: XML or hybrid PDF, base64-encoded" }
+        format: { type: string, enum: [cii, ubl, peppol, xrechnung, xrechnung4, nlcius] }
+        fields:
+          type: object
+          additionalProperties: { type: string }
+          description: "Values to set, keyed by business term; line values as `BT-…#<line id>`."
+          example: { "BT-10": "04011000-12345-34", "BT-129#2": "5" }
+        remove:
+          type: array
+          items: { type: string }
+          description: Optional header values to delete, as business terms.
+          example: ["BT-13"]
+
+    RepairOutcome:
+      type: object
+      required: [ok, format, xml, changes, fixed, needsInput, rebuilt, before, after]
+      properties:
+        ok: { type: boolean, description: "The repaired document passes validation (no errors)" }
+        format: { type: string, enum: [cii, ubl, peppol, xrechnung, xrechnung4, nlcius] }
+        xml: { type: string, description: "The repaired e-invoice" }
+        changes:
+          type: array
+          items:
+            type: object
+            required: [field, after, source]
+            properties:
+              field: { type: string, example: "BT-106" }
+              rule: { type: string, example: "BR-CO-10" }
+              before: { type: string }
+              after: { type: string }
+              source: { type: string, enum: [computed, input] }
+        fixed: { type: array, items: { type: string }, description: "Rule ids that no longer fire" }
+        needsInput:
+          type: array
+          items:
+            type: object
+            properties:
+              rule: { type: string, example: "BR-DE-15" }
+              fields: { type: array, items: { type: string }, example: ["BT-10"] }
+        rebuilt: { type: boolean, description: "Always true — rebuilt from the canonical model" }
+        omitted:
+          type: array
+          description: Content the output format has no field for. Empty when nothing was left out.
+          items:
+            type: object
+            required: [field, count]
+            properties:
+              field: { type: string, enum: [BG-DEX-01, BG-DEX-09, BG-3, BT-X-8], description: "Sub invoice line or third party payment of the XRechnung Extension, preceding invoice, or subtotal or information line of ZUGFeRD EXTENDED" }
+              count: { type: integer, example: 13 }
+        before: { $ref: "#/components/schemas/Report" }
+        after: { $ref: "#/components/schemas/Report" }
+
+    ExtractResult:
+      type: object
+      properties:
+        source:
+          type: string
+          enum: [ai, embedded]
+          description: "`embedded` = read from a hybrid PDF/XML without AI."
+        model: { type: string, description: "AI model that answered (source ai) — the configured one, or a server-side fallback." }
+        usage:
+          type: object
+          description: Tokens of the AI call (source ai), for cost tracking.
+          properties:
+            inputTokens: { type: integer }
+            outputTokens: { type: integer }
+        units: { type: integer, example: 14, description: "Request units counted for this call. Omitted on self-hosted installations." }
+        pages: { type: integer, example: 4, description: "Pages the AI read (source ai), the basis of `units`. Omitted on self-hosted installations." }
+        notInvoice:
+          type: boolean
+          description: True when the document is not an invoice; there is no invoice data then.
+        format: { type: string, enum: [cii, ubl, peppol, xrechnung, xrechnung4, nlcius] }
+        xml: { type: string, description: The generated e-invoice. }
+        invoice: { $ref: "#/components/schemas/Invoice" }
+        report: { $ref: "#/components/schemas/Report" }
+        needsReview:
+          type: array
+          items: { type: string, example: BT-84 }
+          description: Business terms to check by a person before booking. `BG-25` means the invoice lines were derived from the VAT breakdown (no line items on the document).
+        uncertainFields:
+          type: array
+          items: { type: string }
+          description: The subset of needsReview the model itself flagged.
+
+    InvoiceModel:
+      type: object
+      description: |
+        Generation-complete invoice model — the input to `/generate`,
+        `/embed` and `/einvoice`. All
+        amounts are decimal strings; field names are camelCase. Every
+        number has at most 12 digits before the decimal point.
+      required: [number, issueDate, typeCode, currency, seller, buyer, lines, vat, totals]
+      properties:
+        number: { type: string, description: "BT-1" }
+        issueDate: { type: string, description: "BT-2, ISO YYYY-MM-DD" }
+        typeCode: { type: string, description: "BT-3, UNTDID 1001", example: "380" }
+        currency: { type: string, description: "BT-5, ISO 4217" }
+        buyerReference: { type: string, description: "BT-10 (Leitweg-ID for German public buyers)" }
+        orderReference: { type: string, description: "BT-13, purchase order number. Peppol requires BT-10 or BT-13." }
+        dueDate: { type: string, description: "BT-9, ISO YYYY-MM-DD" }
+        paymentTerms: { type: string, description: "BT-20. XRechnung wants a cash discount as a line of its own: `#SKONTO#TAGE=14#PROZENT=3.00#`" }
+        deliveryDate: { type: string, description: "BT-72, actual delivery date, ISO YYYY-MM-DD" }
+        periodStart: { type: string, description: "BT-73, start of the invoicing period (BG-14), ISO YYYY-MM-DD" }
+        periodEnd: { type: string, description: "BT-74, end of the invoicing period (BG-14), ISO YYYY-MM-DD" }
+        seller: { $ref: "#/components/schemas/ModelParty" }
+        buyer: { $ref: "#/components/schemas/ModelParty" }
+        lines:
+          type: array
+          items: { $ref: "#/components/schemas/ModelLine" }
+        vat:
+          type: array
+          items: { $ref: "#/components/schemas/ModelVat" }
+        totals: { $ref: "#/components/schemas/ModelTotals" }
+        payment: { $ref: "#/components/schemas/ModelPayment" }
+        precedingInvoices:
+          type: array
+          description: |
+            Preceding invoice references (BG-3) — for a credit note (type 381)
+            or corrected invoice, the invoice it refers to. UBL output
+            (`ubl`, `peppol`, `xrechnung`, `nlcius`) and CII output carry every
+            entry. The current ZUGFeRD / Factur-X schema allows several in CII, the
+            older CII D16B one, hence the warning `BH-XML-05` for the plain XML.
+            `facturae` has room for one.
+          items: { $ref: "#/components/schemas/ModelPrecedingInvoice" }
+
+    StripeConversion:
+      type: object
+      required: [invoice, seller]
+      additionalProperties: false
+      properties:
+        invoice: { type: object, description: "Stripe invoice object. For a credit note: the invoice it corrects." }
+        creditNote: { type: object, description: "Stripe credit note object. The result is then a credit note (type 381)." }
+        taxRates:
+          type: array
+          description: Stripe tax rate objects used on the document. Not needed where the rates are expanded.
+          items: { type: object }
+        seller: { $ref: "#/components/schemas/ModelParty" }
+        payment: { $ref: "#/components/schemas/ModelPayment" }
+        buyerReference: { type: string, description: "BT-10 (Leitweg-ID for German public buyers)" }
+        orderReference: { type: string, description: "BT-13" }
+        deliveryDate: { type: string, description: "BT-72, ISO YYYY-MM-DD" }
+        zeroVat:
+          type: object
+          description: VAT category of lines without VAT. Overrides what Stripe states; required if Stripe gives no reason.
+          required: [category]
+          properties:
+            category: { type: string, enum: [Z, E, AE, G, K, O], description: "BT-151. E = exempt, AE = reverse charge, G = export, K = intra-community supply" }
+            reason: { type: string, description: "BT-120, required for E", example: "Kein Ausweis von Umsatzsteuer, § 19 UStG" }
+        unitCode: { type: string, description: "BT-130 for lines without `unit_code` in their metadata. Default C62.", example: MON }
+        utcOffset: { type: string, description: "Offset for turning Stripe's timestamps into dates. Default UTC.", example: "+01:00" }
+
+    ModelPrecedingInvoice:
+      type: object
+      required: [number]
+      properties:
+        number: { type: string, description: "BT-25 preceding invoice number", example: "RE-2026-0042" }
+        issueDate: { type: string, description: "BT-26, ISO YYYY-MM-DD", example: "2026-07-19" }
+
+    ModelParty:
+      type: object
+      required: [name, address]
+      properties:
+        name: { type: string, description: "BT-27 / BT-44" }
+        address: { $ref: "#/components/schemas/ModelAddress" }
+        vatId: { type: string, description: "BT-31 / BT-48" }
+        taxNumber: { type: string, description: "BT-32" }
+        identifier:
+          type: array
+          description: "[id, schemeId] — BT-29/BT-46 party identifier plus optional ISO 6523 scheme id (e.g. 0088 = GLN). A seller without vatId needs identifier or legalId (BR-CO-26)."
+          items: { type: string }
+        legalId:
+          type: array
+          description: "[id, schemeId] — BT-30/BT-47 plus optional ISO 6523 scheme id (e.g. 0002 = SIREN)."
+          items: { type: string }
+        electronicAddress:
+          type: array
+          description: "[id, schemeId] — BT-34/BT-49 electronic address and its scheme (e.g. EM = email, 0208 = Belgian enterprise number). Peppol accepts only schemes from its own list, not EM."
+          items: { type: string }
+        contact: { $ref: "#/components/schemas/ModelContact" }
+
+    ModelAddress:
+      type: object
+      required: [country]
+      properties:
+        line1: { type: string, description: "BT-35 / BT-50" }
+        city: { type: string, description: "BT-37 / BT-52" }
+        postcode: { type: string, description: "BT-38 / BT-53" }
+        country: { type: string, description: "BT-40 / BT-55, ISO 3166-1" }
+
+    ModelContact:
+      type: object
+      properties:
+        name: { type: string, description: "BT-41" }
+        phone: { type: string, description: "BT-42" }
+        email: { type: string, description: "BT-43" }
+
+    ModelLine:
+      type: object
+      required: [id, name, quantity, unitCode, netPrice, lineAmount, vatCategory, vatRate]
+      properties:
+        id: { type: string, description: "BT-126" }
+        name: { type: string, description: "BT-153" }
+        quantity: { type: string, description: "BT-129, decimal string" }
+        unitCode: { type: string, description: "BT-130, UN/ECE Rec 20", example: "C62" }
+        netPrice: { type: string, description: "BT-146, decimal string" }
+        lineAmount: { type: string, description: "BT-131, decimal string" }
+        vatCategory: { type: string, description: "BT-151" }
+        vatRate: { type: string, description: "BT-152, percent" }
+
+    ModelVat:
+      type: object
+      required: [category, rate, taxable, tax]
+      properties:
+        category: { type: string, description: "BT-118 (S, Z, E, AE, …)" }
+        rate: { type: string, description: "BT-119, percent" }
+        taxable: { type: string, description: "BT-116" }
+        tax: { type: string, description: "BT-117" }
+        exemptionReason: { type: string, description: "BT-120, required for exempt categories" }
+
+    ModelTotals:
+      type: object
+      required: [lineTotal, taxBasis, taxTotal, grandTotal, due]
+      properties:
+        lineTotal: { type: string, description: "BT-106" }
+        allowanceTotal: { type: string, description: "BT-107" }
+        chargeTotal: { type: string, description: "BT-108" }
+        taxBasis: { type: string, description: "BT-109 (tax exclusive amount)" }
+        taxTotal: { type: string, description: "BT-110" }
+        grandTotal: { type: string, description: "BT-112" }
+        prepaid: { type: string, description: "BT-113" }
+        due: { type: string, description: "BT-115" }
+
+    ModelPayment:
+      type: object
+      required: [typeCode]
+      properties:
+        typeCode: { type: string, description: "BT-81, UNTDID 4461", example: "58" }
+        iban: { type: string, description: "BT-84 payee IBAN" }
