@@ -155,6 +155,30 @@ try {
 
 Requests that were answered with 429 or 503 are repeated up to two times, after the pause the API asks for.
 
+## Repeat a call safely
+
+After a timeout or a lost connection you cannot know whether the API already counted the call. Pass an `idempotencyKey` to `parse`, `generate` or `convert`, and repeating the call does not count it again:
+
+```js
+import { randomUUID } from "node:crypto";
+import { BillhorseConnectionError } from "billhorse";
+
+const options = { format: "xrechnung", idempotencyKey: randomUUID() };
+let result;
+try {
+  result = await billhorse.generate(invoice, options);
+} catch (error) {
+  if (!(error instanceof BillhorseConnectionError)) throw error;
+  result = await billhorse.generate(invoice, options); // same key, same input
+}
+```
+
+- Use a new key for every new call. The same key with other input or options throws `idempotency_key_reused`.
+- A key covers up to 5 repeats within 24 hours. After 5 repeats the API answers `idempotency_replays_exhausted`.
+- If the first request is still running, the SDK waits and asks again, up to `maxRetries` times. After that it throws `idempotency_in_progress`.
+- Billhorse does not store the result but works it out again.
+- Self-hosted installations ignore the key.
+
 ## Settings
 
 ```js
@@ -172,7 +196,7 @@ Keep the key on your server. In a browser, everyone could read it.
 
 ## Cost and privacy
 
-`validate` is free. `parse` costs 1 request unit, `generate` and `convert` cost 2. See the [plans](https://billhorse.com/en/pricing/) for what is included.
+`validate` is free. `parse`, `generate` and `convert` count as 1 invoice each. See the [plans](https://billhorse.com/en/pricing/) for what is included.
 
 These four calls process invoices in memory only. Billhorse neither stores nor logs them. See [privacy and hosting](https://billhorse.com/en/trust/).
 
@@ -193,7 +217,7 @@ npm test                 # build, type check and tests, without network access
 npm run update-openapi   # load the current API contract and generate the types again
 ```
 
-With `BILLHORSE_API_KEY` set, `npm test` also runs against the API and uses 5 request units.
+With `BILLHORSE_API_KEY` set, `npm test` also runs against the API and counts 5 invoices. Use a test key (`bh_test_…`), it does not use up your plan.
 
 Questions or problems? Open an [issue](https://github.com/billhorse/billhorse-js/issues) or write to [hello@billhorse.com](mailto:hello@billhorse.com). Please do not attach real invoices to an issue.
 

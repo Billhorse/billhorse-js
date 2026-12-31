@@ -130,6 +130,37 @@ test("429 and 503 are repeated", async () => {
   assert.deepEqual(requests.map((request) => request.body), ["x", "x", "x"]);
 });
 
+test("the idempotency key is sent as a header, also when the request is repeated", async () => {
+  const wait = { "Retry-After": "0" };
+  const xml = () => new Response("<xml/>");
+  const { client, requests } = setup([
+    problem("rate_limited", 429, wait),
+    problem("idempotency_in_progress", 409, wait),
+    xml,
+    json({ invoice: {}, report }),
+    xml,
+  ]);
+  await client.convert("x", { format: "cii", idempotencyKey: "key-1" });
+  await client.parse("x", { idempotencyKey: "key-2" });
+  await client.generate(/** @type {any} */ ({}));
+  assert.deepEqual(
+    requests.map(({ url, headers }) => [url.pathname + url.search, headers.get("idempotency-key")]),
+    [
+      ["/v1/convert?format=cii", "key-1"],
+      ["/v1/convert?format=cii", "key-1"],
+      ["/v1/convert?format=cii", "key-1"],
+      ["/v1/parse", "key-2"],
+      ["/v1/generate", null],
+    ],
+  );
+});
+
+test("a used up idempotency key is not repeated", async () => {
+  const { client, requests } = setup([problem("idempotency_replays_exhausted", 409)]);
+  await assert.rejects(client.parse("x", { idempotencyKey: "key" }), { code: "idempotency_replays_exhausted", status: 409 });
+  assert.equal(requests.length, 1);
+});
+
 test("retries end after maxRetries or when the pause is too long", async () => {
   const none = setup([problem("rate_limited", 429, { "Retry-After": "7" })], { maxRetries: 0 });
   await assert.rejects(none.client.validate("x"), { code: "rate_limited", retryAfter: 7 });

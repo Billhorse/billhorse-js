@@ -1,5 +1,5 @@
 // Runs against a real API: BILLHORSE_API_KEY=… npm test
-// BILLHORSE_BASE_URL selects a self-hosted installation. One run costs 5 request units.
+// BILLHORSE_BASE_URL selects a self-hosted installation. One run counts 5 invoices.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";

@@ -9,7 +9,9 @@ info:
     PDF, Word, Excel or picture invoice into a finished e-invoice (`/einvoice`).
 
     The same operations are available to AI agents as an MCP server at
-    `https://api.billhorse.com/mcp` — see https://billhorse.com/docs/mcp/.
+    `https://api.billhorse.com/mcp`, with the same keys and quotas. Without a key,
+    only validating, reading and explaining rules work there — see
+    https://billhorse.com/docs/mcp/.
 
     **Quickstart** — validate a file in one call:
     ```bash
@@ -17,6 +19,24 @@ info:
       -H "Authorization: Bearer $BILLHORSE_API_KEY" \
       --data-binary @rechnung.pdf
     ```
+    **Test keys** (`bh_test_…`, from the console) work on the same endpoints
+    without using up your plan: 100 invoices per calendar month for all test keys
+    of an account, no AI.
+
+    **What counts:** every plan has two monthly quotas, invoices and AI
+    invoices. Reading, creating, converting, repairing or embedding an invoice
+    counts as one invoice. When the AI reads a document, it counts as one AI
+    invoice for every 3 pages or part of them. Validating is free.
+
+    **Quota left:** responses carry `Billhorse-Invoices-Left` and, if the key
+    may use the AI, `Billhorse-AI-Invoices-Left` (monthly quota plus packs, up
+    to a minute old). `Billhorse-Quota-Low` names the quotas that are below a
+    fifth: `invoices`, `ai-invoices` or `invoices, ai-invoices`. Not sent for
+    customer keys. See `/usage`.
+
+    **Safe retries:** send an `Idempotency-Key` header, and a repeated request
+    is counted only once.
+
     Every finding carries a rule id (e.g. `BR-DE-15`) with a human explanation
     at `https://billhorse.com/regeln/<id>/` (also in EN and FR).
   contact:
@@ -37,7 +57,7 @@ paths:
         ZUGFeRD/Factur-X PDF (raw bytes as request body). Returns a validation report with rule findings.
         The file is processed in memory and never stored.
 
-        Quota: **free**. Validation costs no request units and keeps working
+        Quota: **free**. Validation doesn't count and keeps working
         when the monthly quota is used up; only the rate limit applies.
       parameters:
         - $ref: "#/components/parameters/Lang"
@@ -73,8 +93,9 @@ paths:
         the same shape regardless of whether the input was UBL, CII, FatturaPA, FA(3), Facturae
         or a ZUGFeRD PDF. Includes the validation report.
 
-        Quota: **1 request unit**.
+        Quota: counts as **1 invoice**.
       parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/Lang"
         - $ref: "#/components/parameters/Target"
         - $ref: "#/components/parameters/Vida"
@@ -100,6 +121,7 @@ paths:
                   report: { $ref: "#/components/schemas/Report" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/IdempotencyConflict" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "422":
           description: Input could not be parsed as an e-invoice (no UBL/CII/ZUGFeRD structure found).
@@ -132,9 +154,9 @@ paths:
         bodies need the three DIR3 codes).
         Returns the XML document.
 
-        Quota: this operation counts as **2 request units** (validate is
-        free, parse counts as 1).
+        Quota: counts as **1 invoice**.
       parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/TargetFormat"
         - $ref: "#/components/parameters/RegimeFiscale"
         - $ref: "#/components/parameters/CodiceDestinatario"
@@ -164,6 +186,7 @@ paths:
               schema: { type: string, format: binary }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/IdempotencyConflict" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "422":
           description: "`format=fatturapa`, `format=fa3` or `format=facturae` needs values the model does not contain (`missing_values`). `detail` names them."
@@ -193,9 +216,9 @@ paths:
         header. Fields that are new in EN 16931:2026 are not carried over yet,
         except BG-34.
 
-        Quota: this operation counts as **2 request units** (validate is
-        free, parse counts as 1).
+        Quota: counts as **1 invoice**.
       parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/TargetFormat"
         - $ref: "#/components/parameters/RegimeFiscale"
         - $ref: "#/components/parameters/CodiceDestinatario"
@@ -238,6 +261,7 @@ paths:
               schema: { type: string, format: binary }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/IdempotencyConflict" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "422":
           description: Input could not be parsed as an e-invoice, or `format=fatturapa`, `format=fa3` or `format=facturae` needs values the invoice does not contain (`missing_values`). `detail` names them.
@@ -274,8 +298,9 @@ paths:
         without two decimals, taxes other than VAT and invoices that contain a
         balance from earlier invoices are refused.
 
-        Quota: this operation counts as **2 request units**.
+        Quota: counts as **1 invoice**.
       parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/TargetFormat"
         - $ref: "#/components/parameters/RegimeFiscale"
         - $ref: "#/components/parameters/CodiceDestinatario"
@@ -306,6 +331,7 @@ paths:
               schema: { type: string, format: binary }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/IdempotencyConflict" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "422":
           description: |
@@ -360,8 +386,9 @@ paths:
 
         You only have the file, not its data? `/einvoice` reads it with AI.
 
-        Quota: **5 request units**, counted only when a file is returned.
+        Quota: counts as **1 invoice**, only when a file is returned.
       parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/Lang"
       requestBody:
         required: true
@@ -400,6 +427,7 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+        "409": { $ref: "#/components/responses/IdempotencyConflict" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "422":
           description: |
@@ -464,18 +492,18 @@ paths:
         has another one, or as `422 invalid_einvoice` when it violates rules.
         `/repair` helps then.
 
-        Quota, `units` or `Billhorse-Units` says what was counted:
+        Quota, `counted` or `Billhorse-Counted` says what was counted:
 
-        | Result | Request units |
+        | Result | Counts as |
         |---|---|
-        | Finished file, read by AI | **15** for up to 3 pages, 4 more for each further page |
-        | `input_needed` or `not_an_invoice` after reading | **10** for up to 3 pages, 4 more for each further page |
-        | Finished file from the `invoice` you sent | **5** |
-        | Already an e-invoice, converted | **2** |
-        | Already an e-invoice, unchanged or with errors | 0 |
-        | Any other error | 0 |
+        | Finished file, read by AI | **1 AI invoice** for every 3 pages or part of them |
+        | `input_needed` or `not_an_invoice` after reading | **1 AI invoice** for every 3 pages or part of them |
+        | Finished file from the `invoice` you sent | **1 invoice** |
+        | Already an e-invoice, converted | **1 invoice** |
+        | Already an e-invoice, unchanged or with errors | nothing |
+        | Any other error | nothing |
 
-        The AI needs a paid plan (Starter, Pro, Business) or a credit balance, like
+        The AI needs a paid plan (Starter, Pro, Business) or an AI pack, like
         `/extract`. Limits: 30 pages, 10 MB per request, pictures 7 MB. Inside
         JSON the file may have about 7 MB because of base64.
 
@@ -483,6 +511,7 @@ paths:
         sent to the AI provider (Anthropic). Self-hosted installations need their
         own `ANTHROPIC_API_KEY`; Word and Excel are not available there.
       parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
         - name: format
           in: query
           required: false
@@ -525,9 +554,9 @@ paths:
                 `request` (your `invoice`), `converted` or `unchanged` (the file
                 already contained an e-invoice).
               schema: { type: string, enum: [ai, request, converted, unchanged] }
-            Billhorse-Units:
-              description: Request units counted for this call. Not sent by self-hosted installations.
-              schema: { type: integer, example: 15 }
+            Billhorse-Counted:
+              description: Invoices and AI invoices counted for this call. Not sent by self-hosted installations.
+              schema: { type: string, example: "invoices=0, ai-invoices=1" }
             Billhorse-Pdf-Check:
               description: Only for ZUGFeRD/Factur-X, see `/embed`.
               schema: { type: string, enum: [passed, no-text, skipped] }
@@ -555,6 +584,7 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+        "409": { $ref: "#/components/responses/IdempotencyConflict" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "415":
           description: Not one of the supported file types (`unsupported_file`).
@@ -646,8 +676,9 @@ paths:
         (use `invoiceBase64` for PDFs). Default `format` = the input's
         flavor (XRechnung inputs are rebuilt as XRechnung UBL).
 
-        Quota: **2 request units**.
+        Quota: counts as **1 invoice**.
       parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/Lang"
         - $ref: "#/components/parameters/Format"
       requestBody:
@@ -667,6 +698,7 @@ paths:
               schema: { $ref: "#/components/schemas/RepairOutcome" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/IdempotencyConflict" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "422":
           description: Input could not be parsed as an e-invoice.
@@ -703,21 +735,22 @@ paths:
         endpoint with their own `ANTHROPIC_API_KEY`; without it the endpoint
         answers 501.
 
-        Plans: AI extraction needs a paid plan (Starter, Pro, Business) or a credit
-        balance; free-plan keys get `402 ai_requires_paid_plan` with a link
+        Plans: AI extraction needs a paid plan (Starter, Pro, Business) or an AI
+        pack; free-plan keys get `402 ai_requires_paid_plan` with a link
         to upgrade, and nothing is counted. Hybrid PDFs and XML (read without
         AI) work on every plan.
 
-        Quota: **10 request units** for up to 3 pages, **4 more for each
-        further page** (4 pages = 14, 10 pages = 38, 30 pages = 118). An image
-        counts as one page. Hybrid PDFs and XML always count as 10. `units` in
-        the response says what was counted.
+        Quota: counts as **1 AI invoice for every 3 pages or part of them**
+        (3 pages = 1, 4 pages = 2, 10 pages = 4, 30 pages = 10). An image
+        counts as one page. Hybrid PDFs and XML count as 1 normal invoice.
+        `counted` in the response says what was counted.
 
         Limit: **30 pages** per PDF when the AI reads it. Longer PDFs and
         PDFs whose pages cannot be counted (password-protected, damaged) get
         `422`, and nothing is counted. Self-hosted installations have
         neither the page limit nor the quota.
       parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/Lang"
         - $ref: "#/components/parameters/Format"
       requestBody:
@@ -744,14 +777,15 @@ paths:
         "402":
           description: |
             `ai_requires_paid_plan` — the key belongs to a free account; AI
-            extraction needs Starter, Pro, Business or credits
+            extraction needs Starter, Pro, Business or an AI pack
             (https://console.billhorse.com/pricing). `quota_exceeded` — the
-            rest of the monthly quota plus credits does not cover the units
-            this document costs; `detail` states both numbers. Neither is
+            rest of the monthly quota plus packs does not cover what
+            this document counts as; `detail` states both numbers. Neither is
             counted.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+        "409": { $ref: "#/components/responses/IdempotencyConflict" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "415":
           description: Not a PDF, PNG, JPEG, WebP or e-invoice XML.
@@ -797,7 +831,7 @@ paths:
         Self-hosted: needs DNS and outgoing HTTPS; `BILLHORSE_PEPPOL_SML=off`
         switches the endpoint off (501).
 
-        Quota: **1 request unit**.
+        Quota: **free**.
       parameters:
         - name: id
           in: query
@@ -828,6 +862,150 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
 
+  /usage:
+    get:
+      operationId: getUsage
+      summary: Invoices used and left
+      description: |
+        What the answer covers depends on the key. Live and management keys: the
+        account with plan and packs, for the current billing month. Test keys:
+        the invoices of all test keys. Customer keys: only their own usage, without
+        plan and rest. The numbers are about 10 seconds old at most.
+
+        Quota: **free**.
+      responses:
+        "200":
+          description: Usage of the current period.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Usage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "501": { $ref: "#/components/responses/NoAccount" }
+        "503": { $ref: "#/components/responses/AccountUnavailable" }
+
+  /customer-keys:
+    get:
+      operationId: listCustomerKeys
+      summary: List the keys of your customers with their usage
+      description: |
+        All active customer keys, and revoked ones that were used in `month`. Needs a
+        management key.
+
+        Quota: **free**.
+      parameters:
+        - name: month
+          in: query
+          required: false
+          description: Calendar month (UTC) for `invoices` and `aiInvoices`. Defaults to the current one.
+          schema: { type: string, pattern: "^\\d{4}-\\d{2}$", example: "2027-01" }
+        - name: reference
+          in: query
+          required: false
+          description: Only keys with exactly this `reference`.
+          schema: { type: string, example: "1042" }
+      responses:
+        "200":
+          description: The keys, oldest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [month, customerKeys]
+                properties:
+                  month: { type: string, example: "2027-01" }
+                  customerKeys:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: "#/components/schemas/CustomerKey" }
+                        - type: object
+                          required: [invoices, aiInvoices]
+                          properties:
+                            invoices: { type: integer, description: Invoices counted in `month`., example: 42 }
+                            aiInvoices: { type: integer, description: AI invoices counted in `month`., example: 3 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/ManagementKeyRequired" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "501": { $ref: "#/components/responses/NoAccount" }
+        "503": { $ref: "#/components/responses/AccountUnavailable" }
+    post:
+      operationId: createCustomerKey
+      summary: Create a key for one of your customers
+      description: |
+        For software vendors: every customer gets a key of its own, whose usage
+        you see separately and which you can revoke alone. Customer keys use the
+        quota of your plan and share one rate limit, the one of your plan. Up to
+        1,000 active keys per account. Needs a management key from the console.
+
+        `key` is only in this response. If it got lost, revoke the key and create
+        a new one; `Idempotency-Key` has no effect here.
+
+        Quota: **free**.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              additionalProperties: false
+              properties:
+                name: { type: string, minLength: 1, maxLength: 64, example: "Customer 1042", description: "Shown in the console. Please no personal data." }
+                reference: { type: string, minLength: 1, maxLength: 128, example: "1042", description: "Your own name for the customer, e.g. a customer number. Need not be unique." }
+      responses:
+        "201":
+          description: The new key.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/CustomerKey" }
+                  - type: object
+                    required: [key]
+                    properties:
+                      key: { type: string, description: The API key. Shown only once., example: "bh_cust_…" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/ManagementKeyRequired" }
+        "409":
+          description: "`too_many_customer_keys`: the account already has 1,000 active customer keys."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "501": { $ref: "#/components/responses/NoAccount" }
+        "503": { $ref: "#/components/responses/AccountUnavailable" }
+
+  /customer-keys/{id}:
+    delete:
+      operationId: revokeCustomerKey
+      summary: Revoke the key of one customer
+      description: |
+        The key stops working within 30 seconds and cannot be activated again. Its
+        usage stays visible. Revoking twice is no error. Needs a management key.
+
+        Quota: **free**.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: "`id` of the customer key."
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: Revoked. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/ManagementKeyRequired" }
+        "404":
+          description: "`customer_key_not_found`: the account has no customer key with this id."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "501": { $ref: "#/components/responses/NoAccount" }
+        "503": { $ref: "#/components/responses/AccountUnavailable" }
+
   /health:
     get:
       operationId: health
@@ -847,6 +1025,26 @@ paths:
 
 components:
   parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: |
+        Makes retries safe. Send a new value, e.g. a UUID, with every request. If
+        you repeat the same request (same key, URL, content type and body) within
+        24 hours, it is not counted again, up to 5 times. Invoices and results are
+        never stored, so the repeated request is worked out again: the result is
+        the same, only AI may read a value differently. Its response carries
+        `Billhorse-Idempotent-Replay: true`; `counted` in it is that of the
+        first call. A request that counted nothing, e.g. a rejected one, leaves
+        the key unused.
+
+        Other errors: `400 invalid_idempotency_key`, `422 idempotency_key_reused`
+        (the key belongs to a different request) and `503 idempotency_unavailable`
+        (nothing was done, try again). Without effect for keys without an account
+        (self-hosted).
+      schema: { type: string, minLength: 1, maxLength: 255, example: 5f0c6f1e-0b0e-4a53-9a43-6b1b1f3f4d8a }
+
     Target:
       name: target
       in: query
@@ -1011,9 +1209,36 @@ components:
     apiKey:
       type: http
       scheme: bearer
-      description: API key, issued per tenant. Sandbox keys are free.
+      description: |
+        API key from https://console.billhorse.com. Live keys (`bh_live_…`) count
+        towards the plan, test keys (`bh_test_…`) have 100 free invoices per calendar
+        month. Management keys (`bh_manage_…`) only work on `/customer-keys` and
+        `/usage`. Customer keys (`bh_cust_…`) come from `POST /customer-keys`.
 
   responses:
+    IdempotencyConflict:
+      description: |
+        Only with `Idempotency-Key`. `idempotency_in_progress`: the first request is
+        still running, try again after `Retry-After` seconds.
+        `idempotency_replays_exhausted`: it was already repeated 5 times.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    ManagementKeyRequired:
+      description: "`management_key_required`: only management keys can do this."
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    NoAccount:
+      description: "`no_account`: the key belongs to no Billhorse account (self-hosted)."
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    AccountUnavailable:
+      description: "`account_unavailable`: account data is not available right now. Try again shortly."
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
     BadRequest:
       description: Malformed request (empty body, unsupported content).
       content:
@@ -1038,6 +1263,60 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    Usage:
+      type: object
+      required: [scope, period, invoices]
+      properties:
+        scope: { type: string, enum: [account, test, customerKey], description: Whose usage this is. }
+        plan: { type: string, enum: [free, starter, pro, business], description: Only for `account`. }
+        period:
+          type: object
+          description: The billing month of the account; for test and customer keys the calendar month (UTC).
+          required: [start, end]
+          properties:
+            start: { type: string, format: date-time }
+            end: { type: string, format: date-time, description: When the next quota starts. }
+        invoices:
+          description: Invoices that were read, created, converted, repaired or embedded.
+          allOf: [{ $ref: "#/components/schemas/Counter" }]
+        aiInvoices:
+          description: Documents read by AI, one for every 3 pages or part of them. Not for test keys.
+          allOf: [{ $ref: "#/components/schemas/Counter" }]
+
+    Counter:
+      type: object
+      description: Customer keys only get `used`.
+      required: [used]
+      properties:
+        included: { type: integer, description: Monthly quota of the plan., example: 5000 }
+        used: { type: integer, description: "Used in this period, including what was taken from packs.", example: 4210 }
+        left: { type: integer, description: "What is left, packs included.", example: 790 }
+        leftFromPacks: { type: integer, description: The part of `left` that comes from packs and never expires., example: 0 }
+        status:
+          type: string
+          enum: [ok, low, exhausted, notIncluded]
+          description: "`low` below a fifth of the monthly quota. `notIncluded`: the plan has no AI invoices and there is no AI pack."
+
+    Counted:
+      type: object
+      description: What was counted for this call. Omitted on self-hosted installations.
+      required: [invoices, aiInvoices]
+      properties:
+        invoices: { type: integer, example: 0 }
+        aiInvoices: { type: integer, example: 1 }
+
+    CustomerKey:
+      type: object
+      required: [id, name, reference, keyPrefix, createdAt, lastUsedAt, revokedAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, example: "Customer 1042" }
+        reference: { type: [string, "null"], example: "1042" }
+        keyPrefix: { type: string, description: First characters of the key., example: "bh_cust_1f4e07aa" }
+        createdAt: { type: string, format: date-time }
+        lastUsedAt: { type: [string, "null"], format: date-time }
+        revokedAt: { type: [string, "null"], format: date-time }
+
     Problem:
       type: object
       description: RFC 9457 problem details.
@@ -1379,7 +1658,7 @@ components:
           required: [source, fields, findings, missingValues, invoice]
           properties:
             source: { type: string, enum: [ai, request] }
-            units: { type: integer, example: 10, description: Request units counted for this call. }
+            counted: { $ref: "#/components/schemas/Counted" }
             pages: { type: integer, example: 1 }
             fields:
               type: array
@@ -1478,8 +1757,8 @@ components:
           properties:
             inputTokens: { type: integer }
             outputTokens: { type: integer }
-        units: { type: integer, example: 14, description: "Request units counted for this call. Omitted on self-hosted installations." }
-        pages: { type: integer, example: 4, description: "Pages the AI read (source ai), the basis of `units`. Omitted on self-hosted installations." }
+        counted: { $ref: "#/components/schemas/Counted" }
+        pages: { type: integer, example: 4, description: "Pages the AI read (source ai), the basis of `counted`. Omitted on self-hosted installations." }
         notInvoice:
           type: boolean
           description: True when the document is not an invoice; there is no invoice data then.
