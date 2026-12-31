@@ -51,7 +51,7 @@
     "update-openapi": "node scripts/update-openapi.mjs && npm run generate",
     "build": "node scripts/build.mjs",
     "pretest": "npm run build",
-    "test": "tsc -p test && node --test \"test/*.test.mjs\"",
+    "test": "tsc -p test && node --test test/api.test.mjs test/client.test.mjs",
     "prepack": "npm run build"
   },
   "devDependencies": {
