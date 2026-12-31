@@ -2,6 +2,7 @@ import { BillhorseApiError, BillhorseConnectionError, BillhorseError } from "./e
 import type {
   ConvertOptions,
   GenerateOptions,
+  IdempotencyOptions,
   InvoiceFile,
   InvoiceModel,
   OmittedContent,
@@ -25,8 +26,9 @@ export interface BillhorseOptions {
   /** Milliseconds one attempt may take. Default: 60000. */
   timeout?: number;
   /**
-   * How often a request is repeated after the API answered 429 or 503.
-   * Such requests are not counted. Default: 2.
+   * How often a request is repeated after the API answered 429 or 503, or
+   * that the first request with the same `idempotencyKey` is still running.
+   * Such answers are not counted. Default: 2.
    */
   maxRetries?: number;
   /** Replacement for the global `fetch`, e.g. for a proxy or for tests. */
@@ -58,7 +60,7 @@ export class Billhorse {
   }
 
   /**
-   * Checks an e-invoice and returns the report. Costs no request units.
+   * Checks an e-invoice and returns the report. Free, does not count.
    *
    * An invalid invoice does not throw, check `valid`.
    */
@@ -69,7 +71,7 @@ export class Billhorse {
 
   /**
    * Reads an e-invoice into JSON, with the same shape for every input format,
-   * and checks it. Costs 1 request unit.
+   * and checks it. Counts as 1 invoice.
    *
    * Throws a `BillhorseApiError` with the code `unparseable` and the `report`
    * if the file is not a readable e-invoice.
@@ -80,7 +82,7 @@ export class Billhorse {
   }
 
   /**
-   * Creates an e-invoice from your data. Costs 2 request units.
+   * Creates an e-invoice from your data. Counts as 1 invoice.
    *
    * The API does not check the result here. Pass `xml` to `validate`
    * before you send the invoice.
@@ -89,13 +91,13 @@ export class Billhorse {
     return toXmlResult(await this.#post("/generate", JSON.stringify(invoice), "application/json", options));
   }
 
-  /** Converts an e-invoice into another format. Costs 2 request units. */
+  /** Converts an e-invoice into another format. Counts as 1 invoice. */
   async convert(file: InvoiceFile, options: ConvertOptions = {}): Promise<XmlResult> {
     return toXmlResult(await this.#post("/convert", await toBody(file), "application/octet-stream", options));
   }
 
-  async #post(path: string, body: BodyInit, contentType: string, options: RequestOptions): Promise<Response> {
-    const { signal, timeout = this.#timeout, ...query } = options;
+  async #post(path: string, body: BodyInit, contentType: string, options: RequestOptions & IdempotencyOptions): Promise<Response> {
+    const { signal, timeout = this.#timeout, idempotencyKey, ...query } = options;
     const url = new URL(this.#baseUrl + path);
     for (const [name, value] of Object.entries(query)) {
       if (value !== undefined) url.searchParams.set(name, String(value));
@@ -103,6 +105,7 @@ export class Billhorse {
 
     const headers: Record<string, string> = { "Content-Type": contentType };
     if (this.#apiKey) headers["Authorization"] = `Bearer ${this.#apiKey}`;
+    if (idempotencyKey !== undefined) headers["Idempotency-Key"] = idempotencyKey;
     // Browsers would ask the API for permission to send this header.
     if (typeof document === "undefined") headers["User-Agent"] = `billhorse-js/${VERSION}`;
 
@@ -112,7 +115,9 @@ export class Billhorse {
 
       const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
       const delay = retryAfter ?? 2 ** attempt;
-      const retryable = response.status === 429 || response.status === 503;
+      // 409 names a pause only while the first request with the same key is still running.
+      const running = response.status === 409 && retryAfter !== undefined;
+      const retryable = response.status === 429 || response.status === 503 || running;
       if (!retryable || attempt >= this.#maxRetries || delay > MAX_RETRY_DELAY_SECONDS) {
         throw new BillhorseApiError(response.status, await response.json().catch(() => undefined), retryAfter);
       }

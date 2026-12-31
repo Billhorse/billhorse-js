@@ -35,10 +35,21 @@ export interface RequestOptions {
   timeout?: number;
 }
 
+/** Option of the calls that count as an invoice. */
+export interface IdempotencyOptions {
+  /**
+   * Makes it safe to repeat the call, e.g. after a timeout. Use a new value for
+   * every new call, such as `crypto.randomUUID()`, and the same value to repeat
+   * it with the same input and options. Within 24 hours, up to 5 repeats are not
+   * counted again. 1 to 255 visible ASCII characters without spaces.
+   */
+  idempotencyKey?: string;
+}
+
 export type ValidateOptions = Query<"validateInvoice"> & RequestOptions;
-export type ParseOptions = Query<"parseInvoice"> & RequestOptions;
-export type GenerateOptions = Query<"generateInvoice"> & RequestOptions;
-export type ConvertOptions = Query<"convertInvoice"> & RequestOptions;
+export type ParseOptions = Query<"parseInvoice"> & RequestOptions & IdempotencyOptions;
+export type GenerateOptions = Query<"generateInvoice"> & RequestOptions & IdempotencyOptions;
+export type ConvertOptions = Query<"convertInvoice"> & RequestOptions & IdempotencyOptions;
 
 export interface ParseResult {
   invoice: Invoice;

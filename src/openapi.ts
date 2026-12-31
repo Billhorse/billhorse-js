@@ -19,7 +19,7 @@ export interface paths {
          *     ZUGFeRD/Factur-X PDF (raw bytes as request body). Returns a validation report with rule findings.
          *     The file is processed in memory and never stored.
          *
-         *     Quota: **free**. Validation costs no request units and keeps working
+         *     Quota: **free**. Validation doesn't count and keeps working
          *     when the monthly quota is used up; only the rate limit applies.
          */
         post: operations["validateInvoice"];
@@ -45,7 +45,7 @@ export interface paths {
          *     the same shape regardless of whether the input was UBL, CII, FatturaPA, FA(3), Facturae
          *     or a ZUGFeRD PDF. Includes the validation report.
          *
-         *     Quota: **1 request unit**.
+         *     Quota: counts as **1 invoice**.
          */
         post: operations["parseInvoice"];
         delete?: never;
@@ -84,8 +84,7 @@ export interface paths {
          *     bodies need the three DIR3 codes).
          *     Returns the XML document.
          *
-         *     Quota: this operation counts as **2 request units** (validate is
-         *     free, parse counts as 1).
+         *     Quota: counts as **1 invoice**.
          */
         post: operations["generateInvoice"];
         delete?: never;
@@ -121,8 +120,7 @@ export interface paths {
          *     header. Fields that are new in EN 16931:2026 are not carried over yet,
          *     except BG-34.
          *
-         *     Quota: this operation counts as **2 request units** (validate is
-         *     free, parse counts as 1).
+         *     Quota: counts as **1 invoice**.
          */
         post: operations["convertInvoice"];
         delete?: never;
@@ -165,7 +163,7 @@ export interface paths {
          *     without two decimals, taxes other than VAT and invoices that contain a
          *     balance from earlier invoices are refused.
          *
-         *     Quota: this operation counts as **2 request units**.
+         *     Quota: counts as **1 invoice**.
          */
         post: operations["convertStripeInvoice"];
         delete?: never;
@@ -206,7 +204,7 @@ export interface paths {
          *
          *     You only have the file, not its data? `/einvoice` reads it with AI.
          *
-         *     Quota: **5 request units**, counted only when a file is returned.
+         *     Quota: counts as **1 invoice**, only when a file is returned.
          */
         post: operations["embedInvoice"];
         delete?: never;
@@ -252,18 +250,18 @@ export interface paths {
          *     has another one, or as `422 invalid_einvoice` when it violates rules.
          *     `/repair` helps then.
          *
-         *     Quota, `units` or `Billhorse-Units` says what was counted:
+         *     Quota, `counted` or `Billhorse-Counted` says what was counted:
          *
-         *     | Result | Request units |
+         *     | Result | Counts as |
          *     |---|---|
-         *     | Finished file, read by AI | **15** for up to 3 pages, 4 more for each further page |
-         *     | `input_needed` or `not_an_invoice` after reading | **10** for up to 3 pages, 4 more for each further page |
-         *     | Finished file from the `invoice` you sent | **5** |
-         *     | Already an e-invoice, converted | **2** |
-         *     | Already an e-invoice, unchanged or with errors | 0 |
-         *     | Any other error | 0 |
+         *     | Finished file, read by AI | **1 AI invoice** for every 3 pages or part of them |
+         *     | `input_needed` or `not_an_invoice` after reading | **1 AI invoice** for every 3 pages or part of them |
+         *     | Finished file from the `invoice` you sent | **1 invoice** |
+         *     | Already an e-invoice, converted | **1 invoice** |
+         *     | Already an e-invoice, unchanged or with errors | nothing |
+         *     | Any other error | nothing |
          *
-         *     The AI needs a paid plan (Starter, Pro, Business) or a credit balance, like
+         *     The AI needs a paid plan (Starter, Pro, Business) or an AI pack, like
          *     `/extract`. Limits: 30 pages, 10 MB per request, pictures 7 MB. Inside
          *     JSON the file may have about 7 MB because of base64.
          *
@@ -327,7 +325,7 @@ export interface paths {
          *     (use `invoiceBase64` for PDFs). Default `format` = the input's
          *     flavor (XRechnung inputs are rebuilt as XRechnung UBL).
          *
-         *     Quota: **2 request units**.
+         *     Quota: counts as **1 invoice**.
          */
         post: operations["repairInvoice"];
         delete?: never;
@@ -370,15 +368,15 @@ export interface paths {
          *     endpoint with their own `ANTHROPIC_API_KEY`; without it the endpoint
          *     answers 501.
          *
-         *     Plans: AI extraction needs a paid plan (Starter, Pro, Business) or a credit
-         *     balance; free-plan keys get `402 ai_requires_paid_plan` with a link
+         *     Plans: AI extraction needs a paid plan (Starter, Pro, Business) or an AI
+         *     pack; free-plan keys get `402 ai_requires_paid_plan` with a link
          *     to upgrade, and nothing is counted. Hybrid PDFs and XML (read without
          *     AI) work on every plan.
          *
-         *     Quota: **10 request units** for up to 3 pages, **4 more for each
-         *     further page** (4 pages = 14, 10 pages = 38, 30 pages = 118). An image
-         *     counts as one page. Hybrid PDFs and XML always count as 10. `units` in
-         *     the response says what was counted.
+         *     Quota: counts as **1 AI invoice for every 3 pages or part of them**
+         *     (3 pages = 1, 4 pages = 2, 10 pages = 4, 30 pages = 10). An image
+         *     counts as one page. Hybrid PDFs and XML count as 1 normal invoice.
+         *     `counted` in the response says what was counted.
          *
          *     Limit: **30 pages** per PDF when the AI reads it. Longer PDFs and
          *     PDFs whose pages cannot be counted (password-protected, damaged) get
@@ -415,12 +413,95 @@ export interface paths {
          *     Self-hosted: needs DNS and outgoing HTTPS; `BILLHORSE_PEPPOL_SML=off`
          *     switches the endpoint off (501).
          *
-         *     Quota: **1 request unit**.
+         *     Quota: **free**.
          */
         get: operations["lookupRecipient"];
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Invoices used and left
+         * @description What the answer covers depends on the key. Live and management keys: the
+         *     account with plan and packs, for the current billing month. Test keys:
+         *     the invoices of all test keys. Customer keys: only their own usage, without
+         *     plan and rest. The numbers are about 10 seconds old at most.
+         *
+         *     Quota: **free**.
+         */
+        get: operations["getUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/customer-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the keys of your customers with their usage
+         * @description All active customer keys, and revoked ones that were used in `month`. Needs a
+         *     management key.
+         *
+         *     Quota: **free**.
+         */
+        get: operations["listCustomerKeys"];
+        put?: never;
+        /**
+         * Create a key for one of your customers
+         * @description For software vendors: every customer gets a key of its own, whose usage
+         *     you see separately and which you can revoke alone. Customer keys use the
+         *     quota of your plan and share one rate limit, the one of your plan. Up to
+         *     1,000 active keys per account. Needs a management key from the console.
+         *
+         *     `key` is only in this response. If it got lost, revoke the key and create
+         *     a new one; `Idempotency-Key` has no effect here.
+         *
+         *     Quota: **free**.
+         */
+        post: operations["createCustomerKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/customer-keys/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke the key of one customer
+         * @description The key stops working within 30 seconds and cannot be activated again. Its
+         *     usage stays visible. Revoking twice is no error. Needs a management key.
+         *
+         *     Quota: **free**.
+         */
+        delete: operations["revokeCustomerKey"];
         options?: never;
         head?: never;
         patch?: never;
@@ -447,6 +528,86 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Usage: {
+            /**
+             * @description Whose usage this is.
+             * @enum {string}
+             */
+            scope: "account" | "test" | "customerKey";
+            /**
+             * @description Only for `account`.
+             * @enum {string}
+             */
+            plan?: "free" | "starter" | "pro" | "business";
+            /** @description The billing month of the account; for test and customer keys the calendar month (UTC). */
+            period: {
+                /** Format: date-time */
+                start: string;
+                /**
+                 * Format: date-time
+                 * @description When the next quota starts.
+                 */
+                end: string;
+            };
+            /** @description Invoices that were read, created, converted, repaired or embedded. */
+            invoices: components["schemas"]["Counter"];
+            /** @description Documents read by AI, one for every 3 pages or part of them. Not for test keys. */
+            aiInvoices?: components["schemas"]["Counter"];
+        };
+        /** @description Customer keys only get `used`. */
+        Counter: {
+            /**
+             * @description Monthly quota of the plan.
+             * @example 5000
+             */
+            included?: number;
+            /**
+             * @description Used in this period, including what was taken from packs.
+             * @example 4210
+             */
+            used: number;
+            /**
+             * @description What is left, packs included.
+             * @example 790
+             */
+            left?: number;
+            /**
+             * @description The part of `left` that comes from packs and never expires.
+             * @example 0
+             */
+            leftFromPacks?: number;
+            /**
+             * @description `low` below a fifth of the monthly quota. `notIncluded`: the plan has no AI invoices and there is no AI pack.
+             * @enum {string}
+             */
+            status?: "ok" | "low" | "exhausted" | "notIncluded";
+        };
+        /** @description What was counted for this call. Omitted on self-hosted installations. */
+        Counted: {
+            /** @example 0 */
+            invoices: number;
+            /** @example 1 */
+            aiInvoices: number;
+        };
+        CustomerKey: {
+            /** Format: uuid */
+            id: string;
+            /** @example Customer 1042 */
+            name: string;
+            /** @example 1042 */
+            reference: string | null;
+            /**
+             * @description First characters of the key.
+             * @example bh_cust_1f4e07aa
+             */
+            keyPrefix: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastUsedAt: string | null;
+            /** Format: date-time */
+            revokedAt: string | null;
+        };
         /** @description RFC 9457 problem details. */
         Problem: {
             /** Format: uri */
@@ -465,8 +626,8 @@ export interface components {
              * @example UBL
              */
             syntax?: string;
-            /** @example Rechnung */
-            docType?: string;
+            /** @enum {string} */
+            docType?: "invoice" | "creditNote";
             profile: components["schemas"]["ProfileInfo"];
             meta?: components["schemas"]["ReportMeta"];
             findings: components["schemas"]["Finding"][];
@@ -475,7 +636,7 @@ export interface components {
                 warning?: number;
                 info?: number;
             };
-            /** @example billhorse-core 0.1.0 */
+            /** @example billhorse-core 1.0.0 */
             engine: string;
             /**
              * @description Ruleset version (calendar-based YYYY.MM) that produced this report. Independent of the engine semver; bumps when validation rules are added, changed or tightened. Log it to keep validation outcomes reproducible.
@@ -845,11 +1006,7 @@ export interface components {
         EinvoiceInputNeeded: components["schemas"]["Problem"] & {
             /** @enum {string} */
             source: "ai" | "request";
-            /**
-             * @description Request units counted for this call.
-             * @example 10
-             */
-            units?: number;
+            counted?: components["schemas"]["Counted"];
             /** @example 1 */
             pages?: number;
             /** @description The values to check. */
@@ -960,13 +1117,9 @@ export interface components {
                 inputTokens?: number;
                 outputTokens?: number;
             };
+            counted?: components["schemas"]["Counted"];
             /**
-             * @description Request units counted for this call. Omitted on self-hosted installations.
-             * @example 14
-             */
-            units?: number;
-            /**
-             * @description Pages the AI read (source ai), the basis of `units`. Omitted on self-hosted installations.
+             * @description Pages the AI read (source ai), the basis of `counted`. Omitted on self-hosted installations.
              * @example 4
              */
             pages?: number;
@@ -1178,6 +1331,46 @@ export interface components {
         };
     };
     responses: {
+        /**
+         * @description Only with `Idempotency-Key`. `idempotency_in_progress`: the first request is
+         *     still running, try again after `Retry-After` seconds.
+         *     `idempotency_replays_exhausted`: it was already repeated 5 times.
+         */
+        IdempotencyConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description `management_key_required`: only management keys can do this. */
+        ManagementKeyRequired: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description `no_account`: the key belongs to no Billhorse account (self-hosted). */
+        NoAccount: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description `account_unavailable`: account data is not available right now. Try again shortly. */
+        AccountUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description Malformed request (empty body, unsupported content). */
         BadRequest: {
             headers: {
@@ -1219,6 +1412,22 @@ export interface components {
     };
     parameters: {
         /**
+         * @description Makes retries safe. Send a new value, e.g. a UUID, with every request. If
+         *     you repeat the same request (same key, URL, content type and body) within
+         *     24 hours, it is not counted again, up to 5 times. Invoices and results are
+         *     never stored, so the repeated request is worked out again: the result is
+         *     the same, only AI may read a value differently. Its response carries
+         *     `Billhorse-Idempotent-Replay: true`; `counted` in it is that of the
+         *     first call. A request that counted nothing, e.g. a rejected one, leaves
+         *     the key unused.
+         *
+         *     Other errors: `400 invalid_idempotency_key`, `422 idempotency_key_reused`
+         *     (the key belongs to a different request) and `503 idempotency_unavailable`
+         *     (nothing was done, try again). Without effect for keys without an account
+         *     (self-hosted).
+         */
+        IdempotencyKey: string;
+        /**
          * @description What the recipient expects: a country (`BE`), a format name (`peppol`)
          *     or `auto` for the country of the buyer. Adds `target` to the report:
          *     whether the format is accepted, otherwise a suggested format and what is
@@ -1233,7 +1442,7 @@ export interface components {
          */
         Vida: boolean;
         /**
-         * @description Language of finding messages: `en` (default), `de`, `fr`, `nl` or `sk`. Rule ids
+         * @description Language of finding messages: `en` (default), `de`, `fr`, `it`, `es`, `pl`, `nl` or `sk`. Rule ids
          *     and structured fields (`expected`, `actual`, `found`) are language-
          *     neutral — pass the message straight to your end users.
          */
@@ -1283,7 +1492,7 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Language of finding messages: `en` (default), `de`, `fr`, `nl` or `sk`. Rule ids
+                 * @description Language of finding messages: `en` (default), `de`, `fr`, `it`, `es`, `pl`, `nl` or `sk`. Rule ids
                  *     and structured fields (`expected`, `actual`, `found`) are language-
                  *     neutral — pass the message straight to your end users.
                  */
@@ -1334,7 +1543,7 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Language of finding messages: `en` (default), `de`, `fr`, `nl` or `sk`. Rule ids
+                 * @description Language of finding messages: `en` (default), `de`, `fr`, `it`, `es`, `pl`, `nl` or `sk`. Rule ids
                  *     and structured fields (`expected`, `actual`, `found`) are language-
                  *     neutral — pass the message straight to your end users.
                  */
@@ -1354,7 +1563,24 @@ export interface operations {
                  */
                 vida?: components["parameters"]["Vida"];
             };
-            header?: never;
+            header?: {
+                /**
+                 * @description Makes retries safe. Send a new value, e.g. a UUID, with every request. If
+                 *     you repeat the same request (same key, URL, content type and body) within
+                 *     24 hours, it is not counted again, up to 5 times. Invoices and results are
+                 *     never stored, so the repeated request is worked out again: the result is
+                 *     the same, only AI may read a value differently. Its response carries
+                 *     `Billhorse-Idempotent-Replay: true`; `counted` in it is that of the
+                 *     first call. A request that counted nothing, e.g. a rejected one, leaves
+                 *     the key unused.
+                 *
+                 *     Other errors: `400 invalid_idempotency_key`, `422 idempotency_key_reused`
+                 *     (the key belongs to a different request) and `503 idempotency_unavailable`
+                 *     (nothing was done, try again). Without effect for keys without an account
+                 *     (self-hosted).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -1380,6 +1606,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            409: components["responses"]["IdempotencyConflict"];
             413: components["responses"]["TooLarge"];
             /** @description Input could not be parsed as an e-invoice (no UBL/CII/ZUGFeRD structure found). */
             422: {
@@ -1429,7 +1656,24 @@ export interface operations {
                 /** @description Only for `format=facturae`. Corrections only. 01 replaces the whole invoice, 02 states the difference (default for credit notes), 03 volume discount, 04 authorised by the tax agency. Required for corrected invoices (384). */
                 correctionMethod?: components["parameters"]["CorrectionMethod"];
             };
-            header?: never;
+            header?: {
+                /**
+                 * @description Makes retries safe. Send a new value, e.g. a UUID, with every request. If
+                 *     you repeat the same request (same key, URL, content type and body) within
+                 *     24 hours, it is not counted again, up to 5 times. Invoices and results are
+                 *     never stored, so the repeated request is worked out again: the result is
+                 *     the same, only AI may read a value differently. Its response carries
+                 *     `Billhorse-Idempotent-Replay: true`; `counted` in it is that of the
+                 *     first call. A request that counted nothing, e.g. a rejected one, leaves
+                 *     the key unused.
+                 *
+                 *     Other errors: `400 invalid_idempotency_key`, `422 idempotency_key_reused`
+                 *     (the key belongs to a different request) and `503 idempotency_unavailable`
+                 *     (nothing was done, try again). Without effect for keys without an account
+                 *     (self-hosted).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -1450,6 +1694,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            409: components["responses"]["IdempotencyConflict"];
             413: components["responses"]["TooLarge"];
             /** @description `format=fatturapa`, `format=fa3` or `format=facturae` needs values the model does not contain (`missing_values`). `detail` names them. */
             422: {
@@ -1499,7 +1744,24 @@ export interface operations {
                 /** @description Only for `format=facturae`. Corrections only. 01 replaces the whole invoice, 02 states the difference (default for credit notes), 03 volume discount, 04 authorised by the tax agency. Required for corrected invoices (384). */
                 correctionMethod?: components["parameters"]["CorrectionMethod"];
             };
-            header?: never;
+            header?: {
+                /**
+                 * @description Makes retries safe. Send a new value, e.g. a UUID, with every request. If
+                 *     you repeat the same request (same key, URL, content type and body) within
+                 *     24 hours, it is not counted again, up to 5 times. Invoices and results are
+                 *     never stored, so the repeated request is worked out again: the result is
+                 *     the same, only AI may read a value differently. Its response carries
+                 *     `Billhorse-Idempotent-Replay: true`; `counted` in it is that of the
+                 *     first call. A request that counted nothing, e.g. a rejected one, leaves
+                 *     the key unused.
+                 *
+                 *     Other errors: `400 invalid_idempotency_key`, `422 idempotency_key_reused`
+                 *     (the key belongs to a different request) and `503 idempotency_unavailable`
+                 *     (nothing was done, try again). Without effect for keys without an account
+                 *     (self-hosted).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -1530,6 +1792,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            409: components["responses"]["IdempotencyConflict"];
             413: components["responses"]["TooLarge"];
             /** @description Input could not be parsed as an e-invoice, or `format=fatturapa`, `format=fa3` or `format=facturae` needs values the invoice does not contain (`missing_values`). `detail` names them. */
             422: {
@@ -1579,13 +1842,30 @@ export interface operations {
                 /** @description Only for `format=facturae`. Corrections only. 01 replaces the whole invoice, 02 states the difference (default for credit notes), 03 volume discount, 04 authorised by the tax agency. Required for corrected invoices (384). */
                 correctionMethod?: components["parameters"]["CorrectionMethod"];
                 /**
-                 * @description Language of finding messages: `en` (default), `de`, `fr`, `nl` or `sk`. Rule ids
+                 * @description Language of finding messages: `en` (default), `de`, `fr`, `it`, `es`, `pl`, `nl` or `sk`. Rule ids
                  *     and structured fields (`expected`, `actual`, `found`) are language-
                  *     neutral — pass the message straight to your end users.
                  */
                 lang?: components["parameters"]["Lang"];
             };
-            header?: never;
+            header?: {
+                /**
+                 * @description Makes retries safe. Send a new value, e.g. a UUID, with every request. If
+                 *     you repeat the same request (same key, URL, content type and body) within
+                 *     24 hours, it is not counted again, up to 5 times. Invoices and results are
+                 *     never stored, so the repeated request is worked out again: the result is
+                 *     the same, only AI may read a value differently. Its response carries
+                 *     `Billhorse-Idempotent-Replay: true`; `counted` in it is that of the
+                 *     first call. A request that counted nothing, e.g. a rejected one, leaves
+                 *     the key unused.
+                 *
+                 *     Other errors: `400 invalid_idempotency_key`, `422 idempotency_key_reused`
+                 *     (the key belongs to a different request) and `503 idempotency_unavailable`
+                 *     (nothing was done, try again). Without effect for keys without an account
+                 *     (self-hosted).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -1606,6 +1886,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            409: components["responses"]["IdempotencyConflict"];
             413: components["responses"]["TooLarge"];
             /**
              * @description No e-invoice. `title` says why:
@@ -1639,13 +1920,30 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Language of finding messages: `en` (default), `de`, `fr`, `nl` or `sk`. Rule ids
+                 * @description Language of finding messages: `en` (default), `de`, `fr`, `it`, `es`, `pl`, `nl` or `sk`. Rule ids
                  *     and structured fields (`expected`, `actual`, `found`) are language-
                  *     neutral — pass the message straight to your end users.
                  */
                 lang?: components["parameters"]["Lang"];
             };
-            header?: never;
+            header?: {
+                /**
+                 * @description Makes retries safe. Send a new value, e.g. a UUID, with every request. If
+                 *     you repeat the same request (same key, URL, content type and body) within
+                 *     24 hours, it is not counted again, up to 5 times. Invoices and results are
+                 *     never stored, so the repeated request is worked out again: the result is
+                 *     the same, only AI may read a value differently. Its response carries
+                 *     `Billhorse-Idempotent-Replay: true`; `counted` in it is that of the
+                 *     first call. A request that counted nothing, e.g. a rejected one, leaves
+                 *     the key unused.
+                 *
+                 *     Other errors: `400 invalid_idempotency_key`, `422 idempotency_key_reused`
+                 *     (the key belongs to a different request) and `503 idempotency_unavailable`
+                 *     (nothing was done, try again). Without effect for keys without an account
+                 *     (self-hosted).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -1698,6 +1996,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            409: components["responses"]["IdempotencyConflict"];
             413: components["responses"]["TooLarge"];
             /**
              * @description No file. `title` says why:
@@ -1738,7 +2037,7 @@ export interface operations {
                 /** @description What you want back. `zugferd` (default) and `facturx` return a PDF with embedded data and are the same file. XML only are `cii`, `ubl`, `peppol`, `xrechnung`, `xrechnung4` (preview), `nlcius`, `fatturapa` (needs `regimeFiscale`), `fa3` and `facturae`. */
                 format?: "zugferd" | "facturx" | "cii" | "ubl" | "peppol" | "xrechnung" | "xrechnung4" | "nlcius" | "fatturapa" | "fa3" | "facturae";
                 /**
-                 * @description Language of finding messages: `en` (default), `de`, `fr`, `nl` or `sk`. Rule ids
+                 * @description Language of finding messages: `en` (default), `de`, `fr`, `it`, `es`, `pl`, `nl` or `sk`. Rule ids
                  *     and structured fields (`expected`, `actual`, `found`) are language-
                  *     neutral — pass the message straight to your end users.
                  */
@@ -1774,7 +2073,24 @@ export interface operations {
                 /** @description Only for `format=facturae`. Corrections only. 01 replaces the whole invoice, 02 states the difference (default for credit notes), 03 volume discount, 04 authorised by the tax agency. Required for corrected invoices (384). */
                 correctionMethod?: components["parameters"]["CorrectionMethod"];
             };
-            header?: never;
+            header?: {
+                /**
+                 * @description Makes retries safe. Send a new value, e.g. a UUID, with every request. If
+                 *     you repeat the same request (same key, URL, content type and body) within
+                 *     24 hours, it is not counted again, up to 5 times. Invoices and results are
+                 *     never stored, so the repeated request is worked out again: the result is
+                 *     the same, only AI may read a value differently. Its response carries
+                 *     `Billhorse-Idempotent-Replay: true`; `counted` in it is that of the
+                 *     first call. A request that counted nothing, e.g. a rejected one, leaves
+                 *     the key unused.
+                 *
+                 *     Other errors: `400 invalid_idempotency_key`, `422 idempotency_key_reused`
+                 *     (the key belongs to a different request) and `503 idempotency_unavailable`
+                 *     (nothing was done, try again). Without effect for keys without an account
+                 *     (self-hosted).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -1795,8 +2111,8 @@ export interface operations {
                      *     already contained an e-invoice).
                      */
                     "Billhorse-Source"?: "ai" | "request" | "converted" | "unchanged";
-                    /** @description Request units counted for this call. Not sent by self-hosted installations. */
-                    "Billhorse-Units"?: number;
+                    /** @description Invoices and AI invoices counted for this call. Not sent by self-hosted installations. */
+                    "Billhorse-Counted"?: string;
                     /** @description Only for ZUGFeRD/Factur-X, see `/embed`. */
                     "Billhorse-Pdf-Check"?: "passed" | "no-text" | "skipped";
                     /** @description Only sent when the target format has no field for content of the source, see `/convert`. */
@@ -1834,6 +2150,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            409: components["responses"]["IdempotencyConflict"];
             413: components["responses"]["TooLarge"];
             /** @description Not one of the supported file types (`unsupported_file`). */
             415: {
@@ -1906,7 +2223,7 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Language of finding messages: `en` (default), `de`, `fr`, `nl` or `sk`. Rule ids
+                 * @description Language of finding messages: `en` (default), `de`, `fr`, `it`, `es`, `pl`, `nl` or `sk`. Rule ids
                  *     and structured fields (`expected`, `actual`, `found`) are language-
                  *     neutral — pass the message straight to your end users.
                  */
@@ -1914,7 +2231,24 @@ export interface operations {
                 /** @description Target output syntax for repair/extract. `cii` (UN/CEFACT, default), `ubl` (OASIS UBL), `peppol` (Peppol BIS Billing 3.0), `xrechnung` (XRechnung 3.0 UBL, German KOSIT CIUS), `xrechnung4` (preview of XRechnung 4.0 in UBL 2.5, not in force yet) or `nlcius` (Dutch SI-UBL 2.0). */
                 format?: components["parameters"]["Format"];
             };
-            header?: never;
+            header?: {
+                /**
+                 * @description Makes retries safe. Send a new value, e.g. a UUID, with every request. If
+                 *     you repeat the same request (same key, URL, content type and body) within
+                 *     24 hours, it is not counted again, up to 5 times. Invoices and results are
+                 *     never stored, so the repeated request is worked out again: the result is
+                 *     the same, only AI may read a value differently. Its response carries
+                 *     `Billhorse-Idempotent-Replay: true`; `counted` in it is that of the
+                 *     first call. A request that counted nothing, e.g. a rejected one, leaves
+                 *     the key unused.
+                 *
+                 *     Other errors: `400 invalid_idempotency_key`, `422 idempotency_key_reused`
+                 *     (the key belongs to a different request) and `503 idempotency_unavailable`
+                 *     (nothing was done, try again). Without effect for keys without an account
+                 *     (self-hosted).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -1937,6 +2271,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            409: components["responses"]["IdempotencyConflict"];
             413: components["responses"]["TooLarge"];
             /** @description Input could not be parsed as an e-invoice. */
             422: {
@@ -1954,7 +2289,7 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Language of finding messages: `en` (default), `de`, `fr`, `nl` or `sk`. Rule ids
+                 * @description Language of finding messages: `en` (default), `de`, `fr`, `it`, `es`, `pl`, `nl` or `sk`. Rule ids
                  *     and structured fields (`expected`, `actual`, `found`) are language-
                  *     neutral — pass the message straight to your end users.
                  */
@@ -1962,7 +2297,24 @@ export interface operations {
                 /** @description Target output syntax for repair/extract. `cii` (UN/CEFACT, default), `ubl` (OASIS UBL), `peppol` (Peppol BIS Billing 3.0), `xrechnung` (XRechnung 3.0 UBL, German KOSIT CIUS), `xrechnung4` (preview of XRechnung 4.0 in UBL 2.5, not in force yet) or `nlcius` (Dutch SI-UBL 2.0). */
                 format?: components["parameters"]["Format"];
             };
-            header?: never;
+            header?: {
+                /**
+                 * @description Makes retries safe. Send a new value, e.g. a UUID, with every request. If
+                 *     you repeat the same request (same key, URL, content type and body) within
+                 *     24 hours, it is not counted again, up to 5 times. Invoices and results are
+                 *     never stored, so the repeated request is worked out again: the result is
+                 *     the same, only AI may read a value differently. Its response carries
+                 *     `Billhorse-Idempotent-Replay: true`; `counted` in it is that of the
+                 *     first call. A request that counted nothing, e.g. a rejected one, leaves
+                 *     the key unused.
+                 *
+                 *     Other errors: `400 invalid_idempotency_key`, `422 idempotency_key_reused`
+                 *     (the key belongs to a different request) and `503 idempotency_unavailable`
+                 *     (nothing was done, try again). Without effect for keys without an account
+                 *     (self-hosted).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -1989,10 +2341,10 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             /**
              * @description `ai_requires_paid_plan` — the key belongs to a free account; AI
-             *     extraction needs Starter, Pro, Business or credits
+             *     extraction needs Starter, Pro, Business or an AI pack
              *     (https://console.billhorse.com/pricing). `quota_exceeded` — the
-             *     rest of the monthly quota plus credits does not cover the units
-             *     this document costs; `detail` states both numbers. Neither is
+             *     rest of the monthly quota plus packs does not cover what
+             *     this document counts as; `detail` states both numbers. Neither is
              *     counted.
              */
             402: {
@@ -2003,6 +2355,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            409: components["responses"]["IdempotencyConflict"];
             413: components["responses"]["TooLarge"];
             /** @description Not a PDF, PNG, JPEG, WebP or e-invoice XML. */
             415: {
@@ -2099,6 +2452,167 @@ export interface operations {
             };
         };
     };
+    getUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Usage of the current period. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Usage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["RateLimited"];
+            501: components["responses"]["NoAccount"];
+            503: components["responses"]["AccountUnavailable"];
+        };
+    };
+    listCustomerKeys: {
+        parameters: {
+            query?: {
+                /** @description Calendar month (UTC) for `invoices` and `aiInvoices`. Defaults to the current one. */
+                month?: string;
+                /** @description Only keys with exactly this `reference`. */
+                reference?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The keys, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 2027-01 */
+                        month: string;
+                        customerKeys: (components["schemas"]["CustomerKey"] & {
+                            /**
+                             * @description Invoices counted in `month`.
+                             * @example 42
+                             */
+                            invoices: number;
+                            /**
+                             * @description AI invoices counted in `month`.
+                             * @example 3
+                             */
+                            aiInvoices: number;
+                        })[];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["ManagementKeyRequired"];
+            429: components["responses"]["RateLimited"];
+            501: components["responses"]["NoAccount"];
+            503: components["responses"]["AccountUnavailable"];
+        };
+    };
+    createCustomerKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description Shown in the console. Please no personal data.
+                     * @example Customer 1042
+                     */
+                    name: string;
+                    /**
+                     * @description Your own name for the customer, e.g. a customer number. Need not be unique.
+                     * @example 1042
+                     */
+                    reference?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The new key. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerKey"] & {
+                        /**
+                         * @description The API key. Shown only once.
+                         * @example bh_cust_…
+                         */
+                        key: string;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["ManagementKeyRequired"];
+            /** @description `too_many_customer_keys`: the account already has 1,000 active customer keys. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            501: components["responses"]["NoAccount"];
+            503: components["responses"]["AccountUnavailable"];
+        };
+    };
+    revokeCustomerKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `id` of the customer key. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["ManagementKeyRequired"];
+            /** @description `customer_key_not_found`: the account has no customer key with this id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            501: components["responses"]["NoAccount"];
+            503: components["responses"]["AccountUnavailable"];
+        };
+    };
     health: {
         parameters: {
             query?: never;
@@ -2117,7 +2631,7 @@ export interface operations {
                     "application/json": {
                         /** @constant */
                         status?: "ok";
-                        /** @example billhorse-core 0.1.0 */
+                        /** @example billhorse-core 1.0.0 */
                         engine?: string;
                         /** @example 2026.12.14 */
                         ruleset?: string;
