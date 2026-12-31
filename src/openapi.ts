@@ -465,8 +465,8 @@ export interface components {
              * @example UBL
              */
             syntax?: string;
-            /** @example Rechnung */
-            docType?: string;
+            /** @enum {string} */
+            docType?: "invoice" | "creditNote";
             profile: components["schemas"]["ProfileInfo"];
             meta?: components["schemas"]["ReportMeta"];
             findings: components["schemas"]["Finding"][];
@@ -475,7 +475,7 @@ export interface components {
                 warning?: number;
                 info?: number;
             };
-            /** @example billhorse-core 0.1.0 */
+            /** @example billhorse-core 1.0.0 */
             engine: string;
             /**
              * @description Ruleset version (calendar-based YYYY.MM) that produced this report. Independent of the engine semver; bumps when validation rules are added, changed or tightened. Log it to keep validation outcomes reproducible.
@@ -1233,7 +1233,7 @@ export interface components {
          */
         Vida: boolean;
         /**
-         * @description Language of finding messages: `en` (default), `de`, `fr`, `nl` or `sk`. Rule ids
+         * @description Language of finding messages: `en` (default), `de`, `fr`, `it`, `es`, `pl`, `nl` or `sk`. Rule ids
          *     and structured fields (`expected`, `actual`, `found`) are language-
          *     neutral — pass the message straight to your end users.
          */
@@ -1283,7 +1283,7 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Language of finding messages: `en` (default), `de`, `fr`, `nl` or `sk`. Rule ids
+                 * @description Language of finding messages: `en` (default), `de`, `fr`, `it`, `es`, `pl`, `nl` or `sk`. Rule ids
                  *     and structured fields (`expected`, `actual`, `found`) are language-
                  *     neutral — pass the message straight to your end users.
                  */
@@ -1334,7 +1334,7 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Language of finding messages: `en` (default), `de`, `fr`, `nl` or `sk`. Rule ids
+                 * @description Language of finding messages: `en` (default), `de`, `fr`, `it`, `es`, `pl`, `nl` or `sk`. Rule ids
                  *     and structured fields (`expected`, `actual`, `found`) are language-
                  *     neutral — pass the message straight to your end users.
                  */
@@ -1579,7 +1579,7 @@ export interface operations {
                 /** @description Only for `format=facturae`. Corrections only. 01 replaces the whole invoice, 02 states the difference (default for credit notes), 03 volume discount, 04 authorised by the tax agency. Required for corrected invoices (384). */
                 correctionMethod?: components["parameters"]["CorrectionMethod"];
                 /**
-                 * @description Language of finding messages: `en` (default), `de`, `fr`, `nl` or `sk`. Rule ids
+                 * @description Language of finding messages: `en` (default), `de`, `fr`, `it`, `es`, `pl`, `nl` or `sk`. Rule ids
                  *     and structured fields (`expected`, `actual`, `found`) are language-
                  *     neutral — pass the message straight to your end users.
                  */
@@ -1639,7 +1639,7 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Language of finding messages: `en` (default), `de`, `fr`, `nl` or `sk`. Rule ids
+                 * @description Language of finding messages: `en` (default), `de`, `fr`, `it`, `es`, `pl`, `nl` or `sk`. Rule ids
                  *     and structured fields (`expected`, `actual`, `found`) are language-
                  *     neutral — pass the message straight to your end users.
                  */
@@ -1738,7 +1738,7 @@ export interface operations {
                 /** @description What you want back. `zugferd` (default) and `facturx` return a PDF with embedded data and are the same file. XML only are `cii`, `ubl`, `peppol`, `xrechnung`, `xrechnung4` (preview), `nlcius`, `fatturapa` (needs `regimeFiscale`), `fa3` and `facturae`. */
                 format?: "zugferd" | "facturx" | "cii" | "ubl" | "peppol" | "xrechnung" | "xrechnung4" | "nlcius" | "fatturapa" | "fa3" | "facturae";
                 /**
-                 * @description Language of finding messages: `en` (default), `de`, `fr`, `nl` or `sk`. Rule ids
+                 * @description Language of finding messages: `en` (default), `de`, `fr`, `it`, `es`, `pl`, `nl` or `sk`. Rule ids
                  *     and structured fields (`expected`, `actual`, `found`) are language-
                  *     neutral — pass the message straight to your end users.
                  */
@@ -1906,7 +1906,7 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Language of finding messages: `en` (default), `de`, `fr`, `nl` or `sk`. Rule ids
+                 * @description Language of finding messages: `en` (default), `de`, `fr`, `it`, `es`, `pl`, `nl` or `sk`. Rule ids
                  *     and structured fields (`expected`, `actual`, `found`) are language-
                  *     neutral — pass the message straight to your end users.
                  */
@@ -1954,7 +1954,7 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Language of finding messages: `en` (default), `de`, `fr`, `nl` or `sk`. Rule ids
+                 * @description Language of finding messages: `en` (default), `de`, `fr`, `it`, `es`, `pl`, `nl` or `sk`. Rule ids
                  *     and structured fields (`expected`, `actual`, `found`) are language-
                  *     neutral — pass the message straight to your end users.
                  */
@@ -2117,7 +2117,7 @@ export interface operations {
                     "application/json": {
                         /** @constant */
                         status?: "ok";
-                        /** @example billhorse-core 0.1.0 */
+                        /** @example billhorse-core 1.0.0 */
                         engine?: string;
                         /** @example 2026.12.14 */
                         ruleset?: string;

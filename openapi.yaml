@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Billhorse API
-  version: 0.1.0
+  version: 1.0.0
   description: |
     Validate, parse, repair, generate and convert e-invoices (XRechnung,
     ZUGFeRD/Factur-X, Peppol BIS 3.0, EN 16931 UBL/CII), turn your own PDF into
@@ -842,7 +842,7 @@ paths:
                 type: object
                 properties:
                   status: { type: string, const: ok }
-                  engine: { type: string, example: "billhorse-core 0.1.0" }
+                  engine: { type: string, example: "billhorse-core 1.0.0" }
                   ruleset: { type: string, example: "2026.12.14" }
 
 components:
@@ -874,7 +874,7 @@ components:
       in: query
       required: false
       description: |
-        Language of finding messages: `en` (default), `de`, `fr`, `nl` or `sk`. Rule ids
+        Language of finding messages: `en` (default), `de`, `fr`, `it`, `es`, `pl`, `nl` or `sk`. Rule ids
         and structured fields (`expected`, `actual`, `found`) are language-
         neutral — pass the message straight to your end users.
       schema:
@@ -1055,7 +1055,7 @@ components:
         valid: { type: boolean }
         input: { type: string, enum: [xml, pdf] }
         syntax: { type: string, example: "UBL", description: "UBL, CII (UN/CEFACT), FatturaPA, FA (KSeF) or Facturae." }
-        docType: { type: string, example: "Rechnung" }
+        docType: { type: string, enum: [invoice, creditNote] }
         profile: { $ref: "#/components/schemas/ProfileInfo" }
         meta: { $ref: "#/components/schemas/ReportMeta" }
         findings:
@@ -1067,7 +1067,7 @@ components:
             error: { type: integer }
             warning: { type: integer }
             info: { type: integer }
-        engine: { type: string, example: "billhorse-core 0.1.0" }
+        engine: { type: string, example: "billhorse-core 1.0.0" }
         ruleset:
           type: string
           example: "2026.12.14"
