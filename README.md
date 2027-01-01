@@ -2,7 +2,7 @@
 
 Validate, parse, generate and convert e-invoices from Node.js. This is the official SDK for the [Billhorse API](https://billhorse.com/docs/).
 
-- **Formats:** XRechnung, ZUGFeRD / Factur-X, Peppol BIS Billing 3.0, EN 16931 in UBL and CII, NLCIUS (Netherlands), FatturaPA (Italy), FA(3) for KSeF (Poland) and Facturae (Spain)
+- **Formats:** XRechnung, ZUGFeRD / Factur-X, Peppol BIS Billing 3.0, EN 16931 in UBL and CII, NLCIUS (Netherlands), CIUS-RO for RO e-Factura (Romania), HR-CIUS (Croatia), FatturaPA (Italy), FA(3) for KSeF (Poland) and Facturae (Spain)
 - **Typed:** all types are generated from the [OpenAPI contract](https://billhorse.com/docs/openapi.yaml) of the API
 - **Small:** no dependencies, ES modules and CommonJS
 
@@ -44,6 +44,7 @@ An invalid invoice is a normal result, not an exception. Every rule is explained
 | `lang` | Language of the messages: `en` (default), `de`, `fr`, `it`, `es`, `pl`, `nl`, `sk` |
 | `target` | What the recipient expects: a country (`"BE"`), a format (`"peppol"`) or `"auto"` for the country of the buyer. The answer is in `report.target` |
 | `vida` | `true` adds a preview of the EU rules from July 2030 as `report.vida` |
+| `peppol` | `"next"` checks Peppol invoices against the next Peppol release, which becomes mandatory on 22 February 2027. Default: `"current"` |
 
 ## Parse an e-invoice into JSON
 
@@ -117,11 +118,41 @@ const report = await billhorse.validate(xml);
 | `xrechnung` | XRechnung 3.0 (UBL) |
 | `xrechnung4` | Preview of XRechnung 4.0, not in force yet |
 | `nlcius` | SI-UBL 2.0 (Netherlands) |
+| `cius-ro` | CIUS-RO for RO e-Factura (Romania), see [below](#romania-and-croatia) |
+| `hr-cius` | HR-CIUS 2025 with extension (Croatia), see [below](#romania-and-croatia) |
 | `fatturapa` | FatturaPA (Italy), needs `regimeFiscale` |
 | `fa3` | FA(3) for KSeF (Poland), needs `exchangeRate` for foreign currencies |
 | `facturae` | Facturae 3.2.2 (Spain), unsigned |
 
 The [API reference](https://billhorse.com/docs/api/) describes every field and the further options of the national formats.
+
+With a test key (`bh_test_…`), every generated or converted invoice contains a note that it is only a test. Use a live key for real invoices.
+
+### Romania and Croatia
+
+Both countries require data that other formats do not have. Add it to the invoice:
+
+```js
+// Romania: the county of both parties, for Bucharest the sector as city
+const romanian = {
+  ...invoice,
+  seller: { ...invoice.seller, address: { line1: "Strada Exemplu 1", city: "Cluj-Napoca", postcode: "400001", subdivision: "RO-CJ", country: "RO" } },
+  buyer: { ...invoice.buyer, address: { line1: "Strada Model 5", city: "SECTOR1", postcode: "010011", subdivision: "RO-B", country: "RO" } },
+};
+await billhorse.generate(romanian, { format: "cius-ro" });
+
+// Croatia: who issued the invoice and when, and a KPD product code for the lines
+// (here `invoice` already has a Croatian seller and buyer)
+const croatian = {
+  ...invoice,
+  croatia: { operatorName: "Operater 1", operatorId: "11111111119", issueTime: "10:30:00", kpdCode: "62.20.20" },
+};
+await billhorse.generate(croatian, { format: "hr-cius" });
+```
+
+The Croatian values can also be passed as options, which is how `convert` takes them. Options become part of the URL, so with `generate` put the `operatorId` into the invoice as shown.
+
+Romanian invoices in a foreign currency also need the option `exchangeRate`. If something is missing, `validate` names it. Details: [Romania](https://billhorse.com/en/e-invoicing-romania/), [Croatia](https://billhorse.com/en/e-invoicing-croatia/).
 
 ## Convert between formats
 
@@ -217,7 +248,7 @@ npm test                 # build, type check and tests, without network access
 npm run update-openapi   # load the current API contract and generate the types again
 ```
 
-With `BILLHORSE_API_KEY` set, `npm test` also runs against the API and counts 5 invoices. Use a test key (`bh_test_…`), it does not use up your plan.
+With `BILLHORSE_API_KEY` set, `npm test` also runs against the API and counts 7 invoices. Use a test key (`bh_test_…`), it does not use up your plan.
 
 Questions or problems? Open an [issue](https://github.com/billhorse/billhorse-js/issues) or write to [hello@billhorse.com](mailto:hello@billhorse.com). Please do not attach real invoices to an issue.
 

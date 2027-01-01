@@ -1,7 +1,7 @@
 {
   "name": "billhorse",
-  "version": "0.2.0",
-  "description": "Validate, parse, generate and convert e-invoices: XRechnung, ZUGFeRD, Factur-X, Peppol, UBL, CII, FatturaPA, KSeF FA(3) and Facturae. Official SDK for the Billhorse API.",
+  "version": "0.3.0",
+  "description": "Validate, parse, generate and convert e-invoices: XRechnung, ZUGFeRD, Factur-X, Peppol, UBL, CII, CIUS-RO, HR-CIUS, FatturaPA, KSeF FA(3) and Facturae. Official SDK for the Billhorse API.",
   "keywords": [
     "e-invoice",
     "e-invoicing",
@@ -15,6 +15,9 @@
     "ubl",
     "cii",
     "en16931",
+    "cius-ro",
+    "e-factura",
+    "hr-cius",
     "fatturapa",
     "ksef",
     "facturae",

@@ -77,7 +77,10 @@ export interface paths {
          *     reference/Leitweg-ID), `xrechnung4` (preview of XRechnung
          *     4.0 in UBL 2.5: based on the KoSIT draft of September 2026, may change
          *     until the final version and must not be sent yet),
-         *     `nlcius` (Dutch SI-UBL 2.0), `fatturapa` (Italian FatturaPA; needs
+         *     `nlcius` (Dutch SI-UBL 2.0), `cius-ro` (Romanian CIUS-RO for RO e-Factura;
+         *     both parties need their county in `address.subdivision`, e.g. `RO-CJ`,
+         *     foreign currencies need `exchangeRate`), `hr-cius` (Croatian HR-CIUS 2025
+         *     with extension; needs the object `croatia` and a KPD code per line), `fatturapa` (Italian FatturaPA; needs
          *     `regimeFiscale` and usually `codiceDestinatario`), `fa3` (Polish FA(3)
          *     for KSeF; the seller needs a Polish NIP, foreign currencies need
          *     `exchangeRate`) or `facturae` (Spanish Facturae 3.2.2, unsigned; public
@@ -106,7 +109,7 @@ export interface paths {
          * Convert an e-invoice into another syntax
          * @description Parse any e-invoice (UBL, CII, FatturaPA, FA(3), Facturae, or hybrid ZUGFeRD/Factur-X
          *     PDF) into the canonical model and re-emit it in the target syntax set
-         *     by `format` (`cii`, `ubl`, `peppol`, `xrechnung`, `xrechnung4`, `nlcius`, `fatturapa`, `fa3` or `facturae`). Conversion
+         *     by `format` (`cii`, `ubl`, `peppol`, `xrechnung`, `xrechnung4`, `nlcius`, `cius-ro`, `hr-cius`, `fatturapa`, `fa3` or `facturae`). Conversion
          *     preserves what the source document carries; fields absent in the
          *     source are filled with
          *     defaults. Sub invoice lines and third party payments of the XRechnung
@@ -201,6 +204,8 @@ export interface paths {
          *
          *     Signed PDFs are refused, because any change breaks the signature. Embed
          *     first, then sign. PDF and data are processed in memory and never stored.
+         *
+         *     With a test key, every page says "TEST".
          *
          *     You only have the file, not its data? `/einvoice` reads it with AI.
          *
@@ -640,11 +645,21 @@ export interface components {
             engine: string;
             /**
              * @description Ruleset version (calendar-based YYYY.MM) that produced this report. Independent of the engine semver; bumps when validation rules are added, changed or tightened. Log it to keep validation outcomes reproducible.
-             * @example 2026.12.14
+             * @example 2027.01.5
              */
             ruleset: string;
             target?: components["schemas"]["TargetCheck"];
             vida?: components["schemas"]["VidaCheck"];
+            /** @description The Peppol release this report was made with. Only for Peppol invoices with `peppol=next`. */
+            peppol?: {
+                /** @example 3.1.0 */
+                release: string;
+                /**
+                 * Format: date
+                 * @example 2027-02-22
+                 */
+                mandatoryFrom: string;
+            };
         };
         /** @description What the EU rules from 1 July 2030 would mean for this invoice. Only with `vida=true`. Whatever the invoice does not say is reported as open, not guessed. Not tax advice. */
         VidaCheck: {
@@ -765,13 +780,17 @@ export interface components {
             peppol?: boolean;
             /** @description Dutch SI-UBL 2.0 (NLCIUS) detected — the BR-NL rules were applied. Omitted when false. */
             nlcius?: boolean;
+            /** @description Romanian CIUS-RO detected — the BR-RO and BR-DEC-RO rules were applied. Omitted when false. */
+            ciusRo?: boolean;
+            /** @description Croatian HR-CIUS detected — the HR-BR rules were applied. Omitted when false. */
+            hrCius?: boolean;
             /** @description Spanish UBL specification of the tax agency AEAT detected — BH-ES-17 to BH-ES-19 were applied on top of EN 16931. Omitted when false. */
             aeat?: boolean;
             /**
              * @description Specification identifier (BT-24) of a national rule set Billhorse
              *     does not know. The invoice was checked against EN 16931 only; the
              *     report also carries the warning `BH-PROFILE-04`. Omitted otherwise.
-             * @example urn:cen.eu:en16931:2017#compliant#urn:efactura.mfinante.ro:CIUS-RO:1.0.1
+             * @example urn:cen.eu:en16931:2017#compliant#urn:feap.gov.pt:CIUS-PT:2.1.1
              */
             uncheckedSpecification?: string;
             /**
@@ -925,6 +944,8 @@ export interface components {
             city?: string;
             /** @description BT-38 / BT-53 */
             postcode?: string;
+            /** @description BT-39 / BT-54, region, e.g. RO-CJ. Omitted when the invoice has none. */
+            subdivision?: string;
             /** @description BT-31 / BT-48 */
             vatId?: string;
             /** @description BT-32 */
@@ -1041,7 +1062,7 @@ export interface components {
             /** @description Alternatively: XML or hybrid PDF, base64-encoded */
             invoiceBase64?: string;
             /** @enum {string} */
-            format?: "cii" | "ubl" | "peppol" | "xrechnung" | "xrechnung4" | "nlcius";
+            format?: "cii" | "ubl" | "peppol" | "xrechnung" | "xrechnung4" | "nlcius" | "cius-ro" | "hr-cius";
             /**
              * @description Values to set, keyed by business term; line values as `BT-…#<line id>`.
              * @example {
@@ -1064,7 +1085,7 @@ export interface components {
             /** @description The repaired document passes validation (no errors) */
             ok: boolean;
             /** @enum {string} */
-            format: "cii" | "ubl" | "peppol" | "xrechnung" | "xrechnung4" | "nlcius";
+            format: "cii" | "ubl" | "peppol" | "xrechnung" | "xrechnung4" | "nlcius" | "cius-ro" | "hr-cius";
             /** @description The repaired e-invoice */
             xml: string;
             changes: {
@@ -1094,10 +1115,10 @@ export interface components {
             /** @description Content the output format has no field for. Empty when nothing was left out. */
             omitted?: {
                 /**
-                 * @description Sub invoice line or third party payment of the XRechnung Extension, preceding invoice, or subtotal or information line of ZUGFeRD EXTENDED
+                 * @description Sub invoice line or third party payment of the XRechnung Extension, preceding invoice, subtotal or information line of ZUGFeRD EXTENDED, or Croatian addition (HR-CIUS)
                  * @enum {string}
                  */
-                field: "BG-DEX-01" | "BG-DEX-09" | "BG-3" | "BT-X-8";
+                field: "BG-DEX-01" | "BG-DEX-09" | "BG-3" | "BT-X-8" | "HR-BT-1" | "HR-BT-2" | "HR-BT-3" | "HR-BT-4" | "HR-BT-5" | "HR-BT-6" | "HR-BT-7" | "HR-BT-8" | "HR-BT-9" | "HR-BT-10" | "HR-BT-11" | "HR-BT-12" | "HR-BT-13" | "HR-BT-14" | "HR-BG-1";
                 /** @example 13 */
                 count: number;
             }[];
@@ -1126,7 +1147,7 @@ export interface components {
             /** @description True when the document is not an invoice; there is no invoice data then. */
             notInvoice?: boolean;
             /** @enum {string} */
-            format?: "cii" | "ubl" | "peppol" | "xrechnung" | "xrechnung4" | "nlcius";
+            format?: "cii" | "ubl" | "peppol" | "xrechnung" | "xrechnung4" | "nlcius" | "cius-ro" | "hr-cius";
             /** @description The generated e-invoice. */
             xml?: string;
             invoice?: components["schemas"]["Invoice"];
@@ -1174,10 +1195,11 @@ export interface components {
             vat: components["schemas"]["ModelVat"][];
             totals: components["schemas"]["ModelTotals"];
             payment?: components["schemas"]["ModelPayment"];
+            croatia?: components["schemas"]["ModelCroatia"];
             /**
              * @description Preceding invoice references (BG-3) — for a credit note (type 381)
              *     or corrected invoice, the invoice it refers to. UBL output
-             *     (`ubl`, `peppol`, `xrechnung`, `nlcius`) and CII output carry every
+             *     (`ubl`, `peppol`, `xrechnung`, `nlcius`, `cius-ro`, `hr-cius`) and CII output carry every
              *     entry. The current ZUGFeRD / Factur-X schema allows several in CII, the
              *     older CII D16B one, hence the warning `BH-XML-05` for the plain XML.
              *     `facturae` has room for one.
@@ -1223,6 +1245,45 @@ export interface components {
              */
             utcOffset?: string;
         };
+        /**
+         * @description Facts that Croatia requires and EN 16931 has no field for. Only used by
+         *     `format=hr-cius`. Query parameters of the same name win. What is missing
+         *     is not guessed: the XML is still written, and validating it names the gaps.
+         */
+        ModelCroatia: {
+            /** @description HR-BT-4, name or code of the person who issued the invoice. Required. */
+            operatorName?: string;
+            /**
+             * @description HR-BT-5, tax number (OIB) of that person. Required.
+             * @example 11111111119
+             */
+            operatorId?: string;
+            /**
+             * @description HR-BT-2, time of issue. Required.
+             * @example 10:30:00
+             */
+            issueTime?: string;
+            /**
+             * @description BT-23: `P1` to `P12`, or `P99:` and the code of the buyer. Default: follows from the invoice type.
+             * @example P1
+             */
+            businessProcess?: string;
+            /**
+             * @description KPD product code of all lines without one of their own
+             * @example 62.20.20
+             */
+            kpdCode?: string;
+            /** @description HR-BT-15, VAT is due when the invoice is paid */
+            cashAccounting?: boolean;
+        };
+        /**
+         * @description Croatian VAT label. Default: follows from category and rate. State it for
+         *     items of category E that do not belong to the taxable amount: `HR:POVNAK`
+         *     (deposit), `HR:PP` (consumption tax), `HR:PPMV` (special tax on motor
+         *     vehicles) or `HR:N` (other).
+         * @enum {string}
+         */
+        CroatianVatLabel: "HR:PDV25" | "HR:PDV13" | "HR:PDV5" | "HR:Z" | "HR:K" | "HR:G" | "HR:AE" | "HR:E" | "HR:POVNAK" | "HR:PP" | "HR:PPMV" | "HR:O" | "HR:N";
         ModelPrecedingInvoice: {
             /**
              * @description BT-25 preceding invoice number
@@ -1258,6 +1319,8 @@ export interface components {
             city?: string;
             /** @description BT-38 / BT-53 */
             postcode?: string;
+            /** @description BT-39 / BT-54, region. Mandatory for `cius-ro` as the code of the county, e.g. RO-CJ. */
+            subdivision?: string;
             /** @description BT-40 / BT-55, ISO 3166-1 */
             country: string;
         };
@@ -1289,6 +1352,17 @@ export interface components {
             vatCategory: string;
             /** @description BT-152, percent */
             vatRate: string;
+            /** @description Only used by `format=hr-cius`. */
+            croatia?: {
+                /**
+                 * @description BT-158 with the list CG: KPD product code
+                 * @example 62.20.20
+                 */
+                kpdCode?: string;
+                vatLabel?: components["schemas"]["CroatianVatLabel"];
+                /** @description HR-BT-13. Default: the reason in `vat`. */
+                exemptionReason?: string;
+            };
         };
         ModelVat: {
             /** @description BT-118 (S, Z, E, AE, …) */
@@ -1442,22 +1516,30 @@ export interface components {
          */
         Vida: boolean;
         /**
+         * @description Which release of Peppol BIS Billing applies to Peppol invoices. `current`
+         *     (default) is the release in force. `next` is the one that becomes
+         *     mandatory next, now 3.1.0 from 22 February 2027, and adds `peppol` to the
+         *     report. Without effect on other invoices. Any other value returns 400
+         *     `unknown_peppol_release`.
+         */
+        Peppol: "current" | "next";
+        /**
          * @description Language of finding messages: `en` (default), `de`, `fr`, `it`, `es`, `pl`, `nl` or `sk`. Rule ids
          *     and structured fields (`expected`, `actual`, `found`) are language-
          *     neutral — pass the message straight to your end users.
          */
         Lang: "en" | "de" | "fr" | "it" | "es" | "pl" | "nl" | "sk";
-        /** @description Target output syntax for repair/extract. `cii` (UN/CEFACT, default), `ubl` (OASIS UBL), `peppol` (Peppol BIS Billing 3.0), `xrechnung` (XRechnung 3.0 UBL, German KOSIT CIUS), `xrechnung4` (preview of XRechnung 4.0 in UBL 2.5, not in force yet) or `nlcius` (Dutch SI-UBL 2.0). */
-        Format: "cii" | "ubl" | "peppol" | "xrechnung" | "xrechnung4" | "nlcius";
-        /** @description Target format for generate/convert. `cii` (UN/CEFACT, default), `ubl` (OASIS UBL), `peppol` (Peppol BIS Billing 3.0), `xrechnung` (XRechnung 3.0 UBL, German KOSIT CIUS), `xrechnung4` (preview of XRechnung 4.0 in UBL 2.5, not in force yet), `nlcius` (Dutch SI-UBL 2.0), `fatturapa` (Italian FatturaPA 1.2, FPR12 or FPA12), `fa3` (Polish FA(3) for KSeF) or `facturae` (Spanish Facturae 3.2.2, unsigned). */
-        TargetFormat: "cii" | "ubl" | "peppol" | "xrechnung" | "xrechnung4" | "nlcius" | "fatturapa" | "fa3" | "facturae";
+        /** @description Target output syntax for repair/extract. `cii` (UN/CEFACT, default), `ubl` (OASIS UBL), `peppol` (Peppol BIS Billing 3.0), `xrechnung` (XRechnung 3.0 UBL, German KOSIT CIUS), `xrechnung4` (preview of XRechnung 4.0 in UBL 2.5, not in force yet), `nlcius` (Dutch SI-UBL 2.0), `cius-ro` (Romanian CIUS-RO for RO e-Factura) or `hr-cius` (Croatian HR-CIUS 2025 with extension). */
+        Format: "cii" | "ubl" | "peppol" | "xrechnung" | "xrechnung4" | "nlcius" | "cius-ro" | "hr-cius";
+        /** @description Target format for generate/convert. `cii` (UN/CEFACT, default), `ubl` (OASIS UBL), `peppol` (Peppol BIS Billing 3.0), `xrechnung` (XRechnung 3.0 UBL, German KOSIT CIUS), `xrechnung4` (preview of XRechnung 4.0 in UBL 2.5, not in force yet), `nlcius` (Dutch SI-UBL 2.0), `cius-ro` (Romanian CIUS-RO for RO e-Factura), `hr-cius` (Croatian HR-CIUS 2025 with extension), `fatturapa` (Italian FatturaPA 1.2, FPR12 or FPA12), `fa3` (Polish FA(3) for KSeF) or `facturae` (Spanish Facturae 3.2.2, unsigned). */
+        TargetFormat: "cii" | "ubl" | "peppol" | "xrechnung" | "xrechnung4" | "nlcius" | "cius-ro" | "hr-cius" | "fatturapa" | "fa3" | "facturae";
         /** @description Only for `format=fatturapa`, required there. Tax regime of the seller, e.g. `RF01` (ordinary). EN 16931 has no such field, and Billhorse does not guess it. */
         RegimeFiscale: string;
         /** @description Only for `format=fatturapa`. Recipient code of the buyer, seven characters, or six for public bodies (this selects FPA12). `0000000` if the buyer has none. May be omitted when the buyer is abroad (`XXXXXXX` is set) or the source is itself a FatturaPA with a code. */
         CodiceDestinatario: string;
         /** @description Only for `format=fatturapa`. Natura code for lines without VAT when the VAT category does not determine it, e.g. `N2.2`. */
         Natura: string;
-        /** @description Only for `format=fa3`, required there when the invoice currency is not PLN and the source carries no VAT amount in PLN. Zloty per unit of the invoice currency. Billhorse does not look up rates. */
+        /** @description Only for `format=fa3` and `format=cius-ro`. Required there when the invoice currency is not PLN or RON and the source carries no VAT amount in that currency. Zloty or lei per unit of the invoice currency. Billhorse does not look up rates. */
         ExchangeRate: string;
         /** @description Only for `format=fa3`. Whether the split payment mechanism (mechanizm podzielonej płatności) applies. Written as "no" when omitted, unless the invoice notes it. */
         SplitPayment: boolean;
@@ -1479,6 +1561,18 @@ export interface components {
         CorrectionReason: string;
         /** @description Only for `format=facturae`. Corrections only. 01 replaces the whole invoice, 02 states the difference (default for credit notes), 03 volume discount, 04 authorised by the tax agency. Required for corrected invoices (384). */
         CorrectionMethod: string;
+        /** @description Only for `format=hr-cius`. Name or code of the person who issued the invoice (HR-BT-4). Required in Croatia. */
+        OperatorName: string;
+        /** @description Only for `format=hr-cius`. Tax number (OIB) of that person (HR-BT-5). Required in Croatia. With `/generate` rather use `croatia.operatorId` in the JSON body, so that it is not part of the URL. */
+        OperatorId: string;
+        /** @description Only for `format=hr-cius`. Time of issue, `hh:mm:ss` (HR-BT-2). Required in Croatia. */
+        IssueTime: string;
+        /** @description Only for `format=hr-cius`. Process `P1` to `P12`, or `P99:` and the code of the buyer (BT-23). Default: `P1`, for advance invoices `P4`, for credit notes and corrections `P9` or `P10`. */
+        BusinessProcess: string;
+        /** @description Only for `format=hr-cius`. KPD product code of all lines without one of their own (BT-158, list CG). Croatia requires a code per line, except for advance invoices and credit notes. */
+        KpdCode: string;
+        /** @description Only for `format=hr-cius`. Whether VAT is due when the invoice is paid (HR-BT-15). */
+        CashAccounting: boolean;
         /** @description Only for `format=fa3`. Creation time written to the file (UTC). Defaults to the time of the request. */
         CreatedAt: string;
     };
@@ -1511,6 +1605,14 @@ export interface operations {
                  *     2025/516). It never adds findings and never changes `valid`.
                  */
                 vida?: components["parameters"]["Vida"];
+                /**
+                 * @description Which release of Peppol BIS Billing applies to Peppol invoices. `current`
+                 *     (default) is the release in force. `next` is the one that becomes
+                 *     mandatory next, now 3.1.0 from 22 February 2027, and adds `peppol` to the
+                 *     report. Without effect on other invoices. Any other value returns 400
+                 *     `unknown_peppol_release`.
+                 */
+                peppol?: components["parameters"]["Peppol"];
             };
             header?: never;
             path?: never;
@@ -1562,6 +1664,14 @@ export interface operations {
                  *     2025/516). It never adds findings and never changes `valid`.
                  */
                 vida?: components["parameters"]["Vida"];
+                /**
+                 * @description Which release of Peppol BIS Billing applies to Peppol invoices. `current`
+                 *     (default) is the release in force. `next` is the one that becomes
+                 *     mandatory next, now 3.1.0 from 22 February 2027, and adds `peppol` to the
+                 *     report. Without effect on other invoices. Any other value returns 400
+                 *     `unknown_peppol_release`.
+                 */
+                peppol?: components["parameters"]["Peppol"];
             };
             header?: {
                 /**
@@ -1623,7 +1733,7 @@ export interface operations {
     generateInvoice: {
         parameters: {
             query?: {
-                /** @description Target format for generate/convert. `cii` (UN/CEFACT, default), `ubl` (OASIS UBL), `peppol` (Peppol BIS Billing 3.0), `xrechnung` (XRechnung 3.0 UBL, German KOSIT CIUS), `xrechnung4` (preview of XRechnung 4.0 in UBL 2.5, not in force yet), `nlcius` (Dutch SI-UBL 2.0), `fatturapa` (Italian FatturaPA 1.2, FPR12 or FPA12), `fa3` (Polish FA(3) for KSeF) or `facturae` (Spanish Facturae 3.2.2, unsigned). */
+                /** @description Target format for generate/convert. `cii` (UN/CEFACT, default), `ubl` (OASIS UBL), `peppol` (Peppol BIS Billing 3.0), `xrechnung` (XRechnung 3.0 UBL, German KOSIT CIUS), `xrechnung4` (preview of XRechnung 4.0 in UBL 2.5, not in force yet), `nlcius` (Dutch SI-UBL 2.0), `cius-ro` (Romanian CIUS-RO for RO e-Factura), `hr-cius` (Croatian HR-CIUS 2025 with extension), `fatturapa` (Italian FatturaPA 1.2, FPR12 or FPA12), `fa3` (Polish FA(3) for KSeF) or `facturae` (Spanish Facturae 3.2.2, unsigned). */
                 format?: components["parameters"]["TargetFormat"];
                 /** @description Only for `format=fatturapa`, required there. Tax regime of the seller, e.g. `RF01` (ordinary). EN 16931 has no such field, and Billhorse does not guess it. */
                 regimeFiscale?: components["parameters"]["RegimeFiscale"];
@@ -1631,7 +1741,7 @@ export interface operations {
                 codiceDestinatario?: components["parameters"]["CodiceDestinatario"];
                 /** @description Only for `format=fatturapa`. Natura code for lines without VAT when the VAT category does not determine it, e.g. `N2.2`. */
                 natura?: components["parameters"]["Natura"];
-                /** @description Only for `format=fa3`, required there when the invoice currency is not PLN and the source carries no VAT amount in PLN. Zloty per unit of the invoice currency. Billhorse does not look up rates. */
+                /** @description Only for `format=fa3` and `format=cius-ro`. Required there when the invoice currency is not PLN or RON and the source carries no VAT amount in that currency. Zloty or lei per unit of the invoice currency. Billhorse does not look up rates. */
                 exchangeRate?: components["parameters"]["ExchangeRate"];
                 /** @description Only for `format=fa3`. Whether the split payment mechanism (mechanizm podzielonej płatności) applies. Written as "no" when omitted, unless the invoice notes it. */
                 splitPayment?: components["parameters"]["SplitPayment"];
@@ -1655,6 +1765,18 @@ export interface operations {
                 correctionReason?: components["parameters"]["CorrectionReason"];
                 /** @description Only for `format=facturae`. Corrections only. 01 replaces the whole invoice, 02 states the difference (default for credit notes), 03 volume discount, 04 authorised by the tax agency. Required for corrected invoices (384). */
                 correctionMethod?: components["parameters"]["CorrectionMethod"];
+                /** @description Only for `format=hr-cius`. Name or code of the person who issued the invoice (HR-BT-4). Required in Croatia. */
+                operatorName?: components["parameters"]["OperatorName"];
+                /** @description Only for `format=hr-cius`. Tax number (OIB) of that person (HR-BT-5). Required in Croatia. With `/generate` rather use `croatia.operatorId` in the JSON body, so that it is not part of the URL. */
+                operatorId?: components["parameters"]["OperatorId"];
+                /** @description Only for `format=hr-cius`. Time of issue, `hh:mm:ss` (HR-BT-2). Required in Croatia. */
+                issueTime?: components["parameters"]["IssueTime"];
+                /** @description Only for `format=hr-cius`. Process `P1` to `P12`, or `P99:` and the code of the buyer (BT-23). Default: `P1`, for advance invoices `P4`, for credit notes and corrections `P9` or `P10`. */
+                businessProcess?: components["parameters"]["BusinessProcess"];
+                /** @description Only for `format=hr-cius`. KPD product code of all lines without one of their own (BT-158, list CG). Croatia requires a code per line, except for advance invoices and credit notes. */
+                kpdCode?: components["parameters"]["KpdCode"];
+                /** @description Only for `format=hr-cius`. Whether VAT is due when the invoice is paid (HR-BT-15). */
+                cashAccounting?: components["parameters"]["CashAccounting"];
             };
             header?: {
                 /**
@@ -1711,7 +1833,7 @@ export interface operations {
     convertInvoice: {
         parameters: {
             query?: {
-                /** @description Target format for generate/convert. `cii` (UN/CEFACT, default), `ubl` (OASIS UBL), `peppol` (Peppol BIS Billing 3.0), `xrechnung` (XRechnung 3.0 UBL, German KOSIT CIUS), `xrechnung4` (preview of XRechnung 4.0 in UBL 2.5, not in force yet), `nlcius` (Dutch SI-UBL 2.0), `fatturapa` (Italian FatturaPA 1.2, FPR12 or FPA12), `fa3` (Polish FA(3) for KSeF) or `facturae` (Spanish Facturae 3.2.2, unsigned). */
+                /** @description Target format for generate/convert. `cii` (UN/CEFACT, default), `ubl` (OASIS UBL), `peppol` (Peppol BIS Billing 3.0), `xrechnung` (XRechnung 3.0 UBL, German KOSIT CIUS), `xrechnung4` (preview of XRechnung 4.0 in UBL 2.5, not in force yet), `nlcius` (Dutch SI-UBL 2.0), `cius-ro` (Romanian CIUS-RO for RO e-Factura), `hr-cius` (Croatian HR-CIUS 2025 with extension), `fatturapa` (Italian FatturaPA 1.2, FPR12 or FPA12), `fa3` (Polish FA(3) for KSeF) or `facturae` (Spanish Facturae 3.2.2, unsigned). */
                 format?: components["parameters"]["TargetFormat"];
                 /** @description Only for `format=fatturapa`, required there. Tax regime of the seller, e.g. `RF01` (ordinary). EN 16931 has no such field, and Billhorse does not guess it. */
                 regimeFiscale?: components["parameters"]["RegimeFiscale"];
@@ -1719,7 +1841,7 @@ export interface operations {
                 codiceDestinatario?: components["parameters"]["CodiceDestinatario"];
                 /** @description Only for `format=fatturapa`. Natura code for lines without VAT when the VAT category does not determine it, e.g. `N2.2`. */
                 natura?: components["parameters"]["Natura"];
-                /** @description Only for `format=fa3`, required there when the invoice currency is not PLN and the source carries no VAT amount in PLN. Zloty per unit of the invoice currency. Billhorse does not look up rates. */
+                /** @description Only for `format=fa3` and `format=cius-ro`. Required there when the invoice currency is not PLN or RON and the source carries no VAT amount in that currency. Zloty or lei per unit of the invoice currency. Billhorse does not look up rates. */
                 exchangeRate?: components["parameters"]["ExchangeRate"];
                 /** @description Only for `format=fa3`. Whether the split payment mechanism (mechanizm podzielonej płatności) applies. Written as "no" when omitted, unless the invoice notes it. */
                 splitPayment?: components["parameters"]["SplitPayment"];
@@ -1743,6 +1865,18 @@ export interface operations {
                 correctionReason?: components["parameters"]["CorrectionReason"];
                 /** @description Only for `format=facturae`. Corrections only. 01 replaces the whole invoice, 02 states the difference (default for credit notes), 03 volume discount, 04 authorised by the tax agency. Required for corrected invoices (384). */
                 correctionMethod?: components["parameters"]["CorrectionMethod"];
+                /** @description Only for `format=hr-cius`. Name or code of the person who issued the invoice (HR-BT-4). Required in Croatia. */
+                operatorName?: components["parameters"]["OperatorName"];
+                /** @description Only for `format=hr-cius`. Tax number (OIB) of that person (HR-BT-5). Required in Croatia. With `/generate` rather use `croatia.operatorId` in the JSON body, so that it is not part of the URL. */
+                operatorId?: components["parameters"]["OperatorId"];
+                /** @description Only for `format=hr-cius`. Time of issue, `hh:mm:ss` (HR-BT-2). Required in Croatia. */
+                issueTime?: components["parameters"]["IssueTime"];
+                /** @description Only for `format=hr-cius`. Process `P1` to `P12`, or `P99:` and the code of the buyer (BT-23). Default: `P1`, for advance invoices `P4`, for credit notes and corrections `P9` or `P10`. */
+                businessProcess?: components["parameters"]["BusinessProcess"];
+                /** @description Only for `format=hr-cius`. KPD product code of all lines without one of their own (BT-158, list CG). Croatia requires a code per line, except for advance invoices and credit notes. */
+                kpdCode?: components["parameters"]["KpdCode"];
+                /** @description Only for `format=hr-cius`. Whether VAT is due when the invoice is paid (HR-BT-15). */
+                cashAccounting?: components["parameters"]["CashAccounting"];
             };
             header?: {
                 /**
@@ -1780,8 +1914,10 @@ export interface operations {
                      * @description Only sent when the target format has no field for content of
                      *     the source: business group and number, e.g. `BG-DEX-01=13`
                      *     (sub invoice lines), `BG-DEX-09=2` (third party payments),
-                     *     `BG-3=1` (preceding invoices, only `facturae`) or `BT-X-8=2`
-                     *     (subtotals and information lines of ZUGFeRD EXTENDED).
+                     *     `BG-3=1` (preceding invoices, only `facturae`), `BT-X-8=2`
+                     *     (subtotals and information lines of ZUGFeRD EXTENDED), or
+                     *     `HR-BT-2=1` and the like (Croatian additions of HR-CIUS, which only
+                     *     `hr-cius` can hold, by the identifiers of its specification; `HR-BG-1` is the extension).
                      */
                     "Billhorse-Omitted"?: string;
                     [name: string]: unknown;
@@ -1809,7 +1945,7 @@ export interface operations {
     convertStripeInvoice: {
         parameters: {
             query?: {
-                /** @description Target format for generate/convert. `cii` (UN/CEFACT, default), `ubl` (OASIS UBL), `peppol` (Peppol BIS Billing 3.0), `xrechnung` (XRechnung 3.0 UBL, German KOSIT CIUS), `xrechnung4` (preview of XRechnung 4.0 in UBL 2.5, not in force yet), `nlcius` (Dutch SI-UBL 2.0), `fatturapa` (Italian FatturaPA 1.2, FPR12 or FPA12), `fa3` (Polish FA(3) for KSeF) or `facturae` (Spanish Facturae 3.2.2, unsigned). */
+                /** @description Target format for generate/convert. `cii` (UN/CEFACT, default), `ubl` (OASIS UBL), `peppol` (Peppol BIS Billing 3.0), `xrechnung` (XRechnung 3.0 UBL, German KOSIT CIUS), `xrechnung4` (preview of XRechnung 4.0 in UBL 2.5, not in force yet), `nlcius` (Dutch SI-UBL 2.0), `cius-ro` (Romanian CIUS-RO for RO e-Factura), `hr-cius` (Croatian HR-CIUS 2025 with extension), `fatturapa` (Italian FatturaPA 1.2, FPR12 or FPA12), `fa3` (Polish FA(3) for KSeF) or `facturae` (Spanish Facturae 3.2.2, unsigned). */
                 format?: components["parameters"]["TargetFormat"];
                 /** @description Only for `format=fatturapa`, required there. Tax regime of the seller, e.g. `RF01` (ordinary). EN 16931 has no such field, and Billhorse does not guess it. */
                 regimeFiscale?: components["parameters"]["RegimeFiscale"];
@@ -1817,7 +1953,7 @@ export interface operations {
                 codiceDestinatario?: components["parameters"]["CodiceDestinatario"];
                 /** @description Only for `format=fatturapa`. Natura code for lines without VAT when the VAT category does not determine it, e.g. `N2.2`. */
                 natura?: components["parameters"]["Natura"];
-                /** @description Only for `format=fa3`, required there when the invoice currency is not PLN and the source carries no VAT amount in PLN. Zloty per unit of the invoice currency. Billhorse does not look up rates. */
+                /** @description Only for `format=fa3` and `format=cius-ro`. Required there when the invoice currency is not PLN or RON and the source carries no VAT amount in that currency. Zloty or lei per unit of the invoice currency. Billhorse does not look up rates. */
                 exchangeRate?: components["parameters"]["ExchangeRate"];
                 /** @description Only for `format=fa3`. Whether the split payment mechanism (mechanizm podzielonej płatności) applies. Written as "no" when omitted, unless the invoice notes it. */
                 splitPayment?: components["parameters"]["SplitPayment"];
@@ -1841,6 +1977,18 @@ export interface operations {
                 correctionReason?: components["parameters"]["CorrectionReason"];
                 /** @description Only for `format=facturae`. Corrections only. 01 replaces the whole invoice, 02 states the difference (default for credit notes), 03 volume discount, 04 authorised by the tax agency. Required for corrected invoices (384). */
                 correctionMethod?: components["parameters"]["CorrectionMethod"];
+                /** @description Only for `format=hr-cius`. Name or code of the person who issued the invoice (HR-BT-4). Required in Croatia. */
+                operatorName?: components["parameters"]["OperatorName"];
+                /** @description Only for `format=hr-cius`. Tax number (OIB) of that person (HR-BT-5). Required in Croatia. With `/generate` rather use `croatia.operatorId` in the JSON body, so that it is not part of the URL. */
+                operatorId?: components["parameters"]["OperatorId"];
+                /** @description Only for `format=hr-cius`. Time of issue, `hh:mm:ss` (HR-BT-2). Required in Croatia. */
+                issueTime?: components["parameters"]["IssueTime"];
+                /** @description Only for `format=hr-cius`. Process `P1` to `P12`, or `P99:` and the code of the buyer (BT-23). Default: `P1`, for advance invoices `P4`, for credit notes and corrections `P9` or `P10`. */
+                businessProcess?: components["parameters"]["BusinessProcess"];
+                /** @description Only for `format=hr-cius`. KPD product code of all lines without one of their own (BT-158, list CG). Croatia requires a code per line, except for advance invoices and credit notes. */
+                kpdCode?: components["parameters"]["KpdCode"];
+                /** @description Only for `format=hr-cius`. Whether VAT is due when the invoice is paid (HR-BT-15). */
+                cashAccounting?: components["parameters"]["CashAccounting"];
                 /**
                  * @description Language of finding messages: `en` (default), `de`, `fr`, `it`, `es`, `pl`, `nl` or `sk`. Rule ids
                  *     and structured fields (`expected`, `actual`, `found`) are language-
@@ -2034,8 +2182,8 @@ export interface operations {
     createEinvoiceFromFile: {
         parameters: {
             query?: {
-                /** @description What you want back. `zugferd` (default) and `facturx` return a PDF with embedded data and are the same file. XML only are `cii`, `ubl`, `peppol`, `xrechnung`, `xrechnung4` (preview), `nlcius`, `fatturapa` (needs `regimeFiscale`), `fa3` and `facturae`. */
-                format?: "zugferd" | "facturx" | "cii" | "ubl" | "peppol" | "xrechnung" | "xrechnung4" | "nlcius" | "fatturapa" | "fa3" | "facturae";
+                /** @description What you want back. `zugferd` (default) and `facturx` return a PDF with embedded data and are the same file. XML only are `cii`, `ubl`, `peppol`, `xrechnung`, `xrechnung4` (preview), `nlcius`, `cius-ro`, `hr-cius`, `fatturapa` (needs `regimeFiscale`), `fa3` and `facturae`. */
+                format?: "zugferd" | "facturx" | "cii" | "ubl" | "peppol" | "xrechnung" | "xrechnung4" | "nlcius" | "cius-ro" | "hr-cius" | "fatturapa" | "fa3" | "facturae";
                 /**
                  * @description Language of finding messages: `en` (default), `de`, `fr`, `it`, `es`, `pl`, `nl` or `sk`. Rule ids
                  *     and structured fields (`expected`, `actual`, `found`) are language-
@@ -2048,7 +2196,7 @@ export interface operations {
                 codiceDestinatario?: components["parameters"]["CodiceDestinatario"];
                 /** @description Only for `format=fatturapa`. Natura code for lines without VAT when the VAT category does not determine it, e.g. `N2.2`. */
                 natura?: components["parameters"]["Natura"];
-                /** @description Only for `format=fa3`, required there when the invoice currency is not PLN and the source carries no VAT amount in PLN. Zloty per unit of the invoice currency. Billhorse does not look up rates. */
+                /** @description Only for `format=fa3` and `format=cius-ro`. Required there when the invoice currency is not PLN or RON and the source carries no VAT amount in that currency. Zloty or lei per unit of the invoice currency. Billhorse does not look up rates. */
                 exchangeRate?: components["parameters"]["ExchangeRate"];
                 /** @description Only for `format=fa3`. Whether the split payment mechanism (mechanizm podzielonej płatności) applies. Written as "no" when omitted, unless the invoice notes it. */
                 splitPayment?: components["parameters"]["SplitPayment"];
@@ -2072,6 +2220,18 @@ export interface operations {
                 correctionReason?: components["parameters"]["CorrectionReason"];
                 /** @description Only for `format=facturae`. Corrections only. 01 replaces the whole invoice, 02 states the difference (default for credit notes), 03 volume discount, 04 authorised by the tax agency. Required for corrected invoices (384). */
                 correctionMethod?: components["parameters"]["CorrectionMethod"];
+                /** @description Only for `format=hr-cius`. Name or code of the person who issued the invoice (HR-BT-4). Required in Croatia. */
+                operatorName?: components["parameters"]["OperatorName"];
+                /** @description Only for `format=hr-cius`. Tax number (OIB) of that person (HR-BT-5). Required in Croatia. With `/generate` rather use `croatia.operatorId` in the JSON body, so that it is not part of the URL. */
+                operatorId?: components["parameters"]["OperatorId"];
+                /** @description Only for `format=hr-cius`. Time of issue, `hh:mm:ss` (HR-BT-2). Required in Croatia. */
+                issueTime?: components["parameters"]["IssueTime"];
+                /** @description Only for `format=hr-cius`. Process `P1` to `P12`, or `P99:` and the code of the buyer (BT-23). Default: `P1`, for advance invoices `P4`, for credit notes and corrections `P9` or `P10`. */
+                businessProcess?: components["parameters"]["BusinessProcess"];
+                /** @description Only for `format=hr-cius`. KPD product code of all lines without one of their own (BT-158, list CG). Croatia requires a code per line, except for advance invoices and credit notes. */
+                kpdCode?: components["parameters"]["KpdCode"];
+                /** @description Only for `format=hr-cius`. Whether VAT is due when the invoice is paid (HR-BT-15). */
+                cashAccounting?: components["parameters"]["CashAccounting"];
             };
             header?: {
                 /**
@@ -2228,7 +2388,7 @@ export interface operations {
                  *     neutral — pass the message straight to your end users.
                  */
                 lang?: components["parameters"]["Lang"];
-                /** @description Target output syntax for repair/extract. `cii` (UN/CEFACT, default), `ubl` (OASIS UBL), `peppol` (Peppol BIS Billing 3.0), `xrechnung` (XRechnung 3.0 UBL, German KOSIT CIUS), `xrechnung4` (preview of XRechnung 4.0 in UBL 2.5, not in force yet) or `nlcius` (Dutch SI-UBL 2.0). */
+                /** @description Target output syntax for repair/extract. `cii` (UN/CEFACT, default), `ubl` (OASIS UBL), `peppol` (Peppol BIS Billing 3.0), `xrechnung` (XRechnung 3.0 UBL, German KOSIT CIUS), `xrechnung4` (preview of XRechnung 4.0 in UBL 2.5, not in force yet), `nlcius` (Dutch SI-UBL 2.0), `cius-ro` (Romanian CIUS-RO for RO e-Factura) or `hr-cius` (Croatian HR-CIUS 2025 with extension). */
                 format?: components["parameters"]["Format"];
             };
             header?: {
@@ -2294,7 +2454,7 @@ export interface operations {
                  *     neutral — pass the message straight to your end users.
                  */
                 lang?: components["parameters"]["Lang"];
-                /** @description Target output syntax for repair/extract. `cii` (UN/CEFACT, default), `ubl` (OASIS UBL), `peppol` (Peppol BIS Billing 3.0), `xrechnung` (XRechnung 3.0 UBL, German KOSIT CIUS), `xrechnung4` (preview of XRechnung 4.0 in UBL 2.5, not in force yet) or `nlcius` (Dutch SI-UBL 2.0). */
+                /** @description Target output syntax for repair/extract. `cii` (UN/CEFACT, default), `ubl` (OASIS UBL), `peppol` (Peppol BIS Billing 3.0), `xrechnung` (XRechnung 3.0 UBL, German KOSIT CIUS), `xrechnung4` (preview of XRechnung 4.0 in UBL 2.5, not in force yet), `nlcius` (Dutch SI-UBL 2.0), `cius-ro` (Romanian CIUS-RO for RO e-Factura) or `hr-cius` (Croatian HR-CIUS 2025 with extension). */
                 format?: components["parameters"]["Format"];
             };
             header?: {
@@ -2633,7 +2793,7 @@ export interface operations {
                         status?: "ok";
                         /** @example billhorse-core 1.0.0 */
                         engine?: string;
-                        /** @example 2026.12.14 */
+                        /** @example 2027.01.5 */
                         ruleset?: string;
                     };
                 };
