@@ -23,6 +23,13 @@ info:
     without using up your plan: 100 invoices per calendar month for all test keys
     of an account, no AI.
 
+    What a test key creates is marked as a test: "TEST" across every page of
+    ZUGFeRD/Factur-X PDFs, and the note (BT-22) `TEST, keine echte Rechnung / TEST, not a real invoice`
+    in XML of every format. Both stay valid. Every response to a test
+    key has the header `Billhorse-Test: true`. An e-invoice that `/einvoice`
+    returns unchanged and CII sent to `/embed` keep their XML as it is. Always
+    use a live key for real invoices.
+
     **What counts:** every plan has two monthly quotas, invoices and AI
     invoices. Reading, creating, converting, repairing or embedding an invoice
     counts as one invoice. When the AI reads a document, it counts as one AI
@@ -63,6 +70,7 @@ paths:
         - $ref: "#/components/parameters/Lang"
         - $ref: "#/components/parameters/Target"
         - $ref: "#/components/parameters/Vida"
+        - $ref: "#/components/parameters/Peppol"
       requestBody:
         required: true
         content:
@@ -99,6 +107,7 @@ paths:
         - $ref: "#/components/parameters/Lang"
         - $ref: "#/components/parameters/Target"
         - $ref: "#/components/parameters/Vida"
+        - $ref: "#/components/parameters/Peppol"
       requestBody:
         required: true
         content:
@@ -147,7 +156,10 @@ paths:
         reference/Leitweg-ID), `xrechnung4` (preview of XRechnung
         4.0 in UBL 2.5: based on the KoSIT draft of September 2026, may change
         until the final version and must not be sent yet),
-        `nlcius` (Dutch SI-UBL 2.0), `fatturapa` (Italian FatturaPA; needs
+        `nlcius` (Dutch SI-UBL 2.0), `cius-ro` (Romanian CIUS-RO for RO e-Factura;
+        both parties need their county in `address.subdivision`, e.g. `RO-CJ`,
+        foreign currencies need `exchangeRate`), `hr-cius` (Croatian HR-CIUS 2025
+        with extension; needs the object `croatia` and a KPD code per line), `fatturapa` (Italian FatturaPA; needs
         `regimeFiscale` and usually `codiceDestinatario`), `fa3` (Polish FA(3)
         for KSeF; the seller needs a Polish NIP, foreign currencies need
         `exchangeRate`) or `facturae` (Spanish Facturae 3.2.2, unsigned; public
@@ -173,6 +185,12 @@ paths:
         - $ref: "#/components/parameters/UnidadTramitadora"
         - $ref: "#/components/parameters/CorrectionReason"
         - $ref: "#/components/parameters/CorrectionMethod"
+        - $ref: "#/components/parameters/OperatorName"
+        - $ref: "#/components/parameters/OperatorId"
+        - $ref: "#/components/parameters/IssueTime"
+        - $ref: "#/components/parameters/BusinessProcess"
+        - $ref: "#/components/parameters/KpdCode"
+        - $ref: "#/components/parameters/CashAccounting"
       requestBody:
         required: true
         content:
@@ -202,7 +220,7 @@ paths:
       description: |
         Parse any e-invoice (UBL, CII, FatturaPA, FA(3), Facturae, or hybrid ZUGFeRD/Factur-X
         PDF) into the canonical model and re-emit it in the target syntax set
-        by `format` (`cii`, `ubl`, `peppol`, `xrechnung`, `xrechnung4`, `nlcius`, `fatturapa`, `fa3` or `facturae`). Conversion
+        by `format` (`cii`, `ubl`, `peppol`, `xrechnung`, `xrechnung4`, `nlcius`, `cius-ro`, `hr-cius`, `fatturapa`, `fa3` or `facturae`). Conversion
         preserves what the source document carries; fields absent in the
         source are filled with
         defaults. Sub invoice lines and third party payments of the XRechnung
@@ -235,6 +253,12 @@ paths:
         - $ref: "#/components/parameters/UnidadTramitadora"
         - $ref: "#/components/parameters/CorrectionReason"
         - $ref: "#/components/parameters/CorrectionMethod"
+        - $ref: "#/components/parameters/OperatorName"
+        - $ref: "#/components/parameters/OperatorId"
+        - $ref: "#/components/parameters/IssueTime"
+        - $ref: "#/components/parameters/BusinessProcess"
+        - $ref: "#/components/parameters/KpdCode"
+        - $ref: "#/components/parameters/CashAccounting"
       requestBody:
         required: true
         content:
@@ -253,8 +277,10 @@ paths:
                 Only sent when the target format has no field for content of
                 the source: business group and number, e.g. `BG-DEX-01=13`
                 (sub invoice lines), `BG-DEX-09=2` (third party payments),
-                `BG-3=1` (preceding invoices, only `facturae`) or `BT-X-8=2`
-                (subtotals and information lines of ZUGFeRD EXTENDED).
+                `BG-3=1` (preceding invoices, only `facturae`), `BT-X-8=2`
+                (subtotals and information lines of ZUGFeRD EXTENDED), or
+                `HR-BT-2=1` and the like (Croatian additions of HR-CIUS, which only
+                `hr-cius` can hold, by the identifiers of its specification; `HR-BG-1` is the extension).
               schema: { type: string, example: "BG-DEX-01=13, BG-DEX-09=2" }
           content:
             application/xml:
@@ -317,6 +343,12 @@ paths:
         - $ref: "#/components/parameters/UnidadTramitadora"
         - $ref: "#/components/parameters/CorrectionReason"
         - $ref: "#/components/parameters/CorrectionMethod"
+        - $ref: "#/components/parameters/OperatorName"
+        - $ref: "#/components/parameters/OperatorId"
+        - $ref: "#/components/parameters/IssueTime"
+        - $ref: "#/components/parameters/BusinessProcess"
+        - $ref: "#/components/parameters/KpdCode"
+        - $ref: "#/components/parameters/CashAccounting"
         - $ref: "#/components/parameters/Lang"
       requestBody:
         required: true
@@ -383,6 +415,8 @@ paths:
 
         Signed PDFs are refused, because any change breaks the signature. Embed
         first, then sign. PDF and data are processed in memory and never stored.
+
+        With a test key, every page says "TEST".
 
         You only have the file, not its data? `/einvoice` reads it with AI.
 
@@ -515,10 +549,10 @@ paths:
         - name: format
           in: query
           required: false
-          description: What you want back. `zugferd` (default) and `facturx` return a PDF with embedded data and are the same file. XML only are `cii`, `ubl`, `peppol`, `xrechnung`, `xrechnung4` (preview), `nlcius`, `fatturapa` (needs `regimeFiscale`), `fa3` and `facturae`.
+          description: What you want back. `zugferd` (default) and `facturx` return a PDF with embedded data and are the same file. XML only are `cii`, `ubl`, `peppol`, `xrechnung`, `xrechnung4` (preview), `nlcius`, `cius-ro`, `hr-cius`, `fatturapa` (needs `regimeFiscale`), `fa3` and `facturae`.
           schema:
             type: string
-            enum: [zugferd, facturx, cii, ubl, peppol, xrechnung, xrechnung4, nlcius, fatturapa, fa3, facturae]
+            enum: [zugferd, facturx, cii, ubl, peppol, xrechnung, xrechnung4, nlcius, cius-ro, hr-cius, fatturapa, fa3, facturae]
             default: zugferd
         - $ref: "#/components/parameters/Lang"
         - $ref: "#/components/parameters/RegimeFiscale"
@@ -536,6 +570,12 @@ paths:
         - $ref: "#/components/parameters/UnidadTramitadora"
         - $ref: "#/components/parameters/CorrectionReason"
         - $ref: "#/components/parameters/CorrectionMethod"
+        - $ref: "#/components/parameters/OperatorName"
+        - $ref: "#/components/parameters/OperatorId"
+        - $ref: "#/components/parameters/IssueTime"
+        - $ref: "#/components/parameters/BusinessProcess"
+        - $ref: "#/components/parameters/KpdCode"
+        - $ref: "#/components/parameters/CashAccounting"
       requestBody:
         required: true
         description: The file itself, or JSON. The file type is recognized by its content.
@@ -1021,7 +1061,7 @@ paths:
                 properties:
                   status: { type: string, const: ok }
                   engine: { type: string, example: "billhorse-core 1.0.0" }
-                  ruleset: { type: string, example: "2026.12.14" }
+                  ruleset: { type: string, example: "2027.01.5" }
 
 components:
   parameters:
@@ -1067,6 +1107,18 @@ components:
         2025/516). It never adds findings and never changes `valid`.
       schema: { type: boolean, default: false }
 
+    Peppol:
+      name: peppol
+      in: query
+      required: false
+      description: |
+        Which release of Peppol BIS Billing applies to Peppol invoices. `current`
+        (default) is the release in force. `next` is the one that becomes
+        mandatory next, now 3.1.0 from 22 February 2027, and adds `peppol` to the
+        report. Without effect on other invoices. Any other value returns 400
+        `unknown_peppol_release`.
+      schema: { type: string, enum: [current, next], default: current }
+
     Lang:
       name: lang
       in: query
@@ -1084,20 +1136,20 @@ components:
       name: format
       in: query
       required: false
-      description: Target output syntax for repair/extract. `cii` (UN/CEFACT, default), `ubl` (OASIS UBL), `peppol` (Peppol BIS Billing 3.0), `xrechnung` (XRechnung 3.0 UBL, German KOSIT CIUS), `xrechnung4` (preview of XRechnung 4.0 in UBL 2.5, not in force yet) or `nlcius` (Dutch SI-UBL 2.0).
+      description: Target output syntax for repair/extract. `cii` (UN/CEFACT, default), `ubl` (OASIS UBL), `peppol` (Peppol BIS Billing 3.0), `xrechnung` (XRechnung 3.0 UBL, German KOSIT CIUS), `xrechnung4` (preview of XRechnung 4.0 in UBL 2.5, not in force yet), `nlcius` (Dutch SI-UBL 2.0), `cius-ro` (Romanian CIUS-RO for RO e-Factura) or `hr-cius` (Croatian HR-CIUS 2025 with extension).
       schema:
         type: string
-        enum: [cii, ubl, peppol, xrechnung, xrechnung4, nlcius]
+        enum: [cii, ubl, peppol, xrechnung, xrechnung4, nlcius, cius-ro, hr-cius]
         default: cii
 
     TargetFormat:
       name: format
       in: query
       required: false
-      description: Target format for generate/convert. `cii` (UN/CEFACT, default), `ubl` (OASIS UBL), `peppol` (Peppol BIS Billing 3.0), `xrechnung` (XRechnung 3.0 UBL, German KOSIT CIUS), `xrechnung4` (preview of XRechnung 4.0 in UBL 2.5, not in force yet), `nlcius` (Dutch SI-UBL 2.0), `fatturapa` (Italian FatturaPA 1.2, FPR12 or FPA12), `fa3` (Polish FA(3) for KSeF) or `facturae` (Spanish Facturae 3.2.2, unsigned).
+      description: Target format for generate/convert. `cii` (UN/CEFACT, default), `ubl` (OASIS UBL), `peppol` (Peppol BIS Billing 3.0), `xrechnung` (XRechnung 3.0 UBL, German KOSIT CIUS), `xrechnung4` (preview of XRechnung 4.0 in UBL 2.5, not in force yet), `nlcius` (Dutch SI-UBL 2.0), `cius-ro` (Romanian CIUS-RO for RO e-Factura), `hr-cius` (Croatian HR-CIUS 2025 with extension), `fatturapa` (Italian FatturaPA 1.2, FPR12 or FPA12), `fa3` (Polish FA(3) for KSeF) or `facturae` (Spanish Facturae 3.2.2, unsigned).
       schema:
         type: string
-        enum: [cii, ubl, peppol, xrechnung, xrechnung4, nlcius, fatturapa, fa3, facturae]
+        enum: [cii, ubl, peppol, xrechnung, xrechnung4, nlcius, cius-ro, hr-cius, fatturapa, fa3, facturae]
         default: cii
 
     RegimeFiscale:
@@ -1125,7 +1177,7 @@ components:
       name: exchangeRate
       in: query
       required: false
-      description: Only for `format=fa3`, required there when the invoice currency is not PLN and the source carries no VAT amount in PLN. Zloty per unit of the invoice currency. Billhorse does not look up rates.
+      description: Only for `format=fa3` and `format=cius-ro`. Required there when the invoice currency is not PLN or RON and the source carries no VAT amount in that currency. Zloty or lei per unit of the invoice currency. Billhorse does not look up rates.
       schema: { type: string, example: "4.2512" }
 
     SplitPayment:
@@ -1198,6 +1250,48 @@ components:
       description: "Only for `format=facturae`. Corrections only. 01 replaces the whole invoice, 02 states the difference (default for credit notes), 03 volume discount, 04 authorised by the tax agency. Required for corrected invoices (384)."
       schema: { type: string, example: "02" }
 
+    OperatorName:
+      name: operatorName
+      in: query
+      required: false
+      description: "Only for `format=hr-cius`. Name or code of the person who issued the invoice (HR-BT-4). Required in Croatia."
+      schema: { type: string, example: "Operater 1" }
+
+    OperatorId:
+      name: operatorId
+      in: query
+      required: false
+      description: "Only for `format=hr-cius`. Tax number (OIB) of that person (HR-BT-5). Required in Croatia. With `/generate` rather use `croatia.operatorId` in the JSON body, so that it is not part of the URL."
+      schema: { type: string, example: "11111111119" }
+
+    IssueTime:
+      name: issueTime
+      in: query
+      required: false
+      description: "Only for `format=hr-cius`. Time of issue, `hh:mm:ss` (HR-BT-2). Required in Croatia."
+      schema: { type: string, example: "10:30:00" }
+
+    BusinessProcess:
+      name: businessProcess
+      in: query
+      required: false
+      description: "Only for `format=hr-cius`. Process `P1` to `P12`, or `P99:` and the code of the buyer (BT-23). Default: `P1`, for advance invoices `P4`, for credit notes and corrections `P9` or `P10`."
+      schema: { type: string, example: P1 }
+
+    KpdCode:
+      name: kpdCode
+      in: query
+      required: false
+      description: "Only for `format=hr-cius`. KPD product code of all lines without one of their own (BT-158, list CG). Croatia requires a code per line, except for advance invoices and credit notes."
+      schema: { type: string, example: "62.20.20" }
+
+    CashAccounting:
+      name: cashAccounting
+      in: query
+      required: false
+      description: "Only for `format=hr-cius`. Whether VAT is due when the invoice is paid (HR-BT-15)."
+      schema: { type: boolean }
+
     CreatedAt:
       name: createdAt
       in: query
@@ -1212,7 +1306,7 @@ components:
       description: |
         API key from https://console.billhorse.com. Live keys (`bh_live_…`) count
         towards the plan, test keys (`bh_test_…`) have 100 free invoices per calendar
-        month. Management keys (`bh_manage_…`) only work on `/customer-keys` and
+        month and mark what they create as a test. Management keys (`bh_manage_…`) only work on `/customer-keys` and
         `/usage`. Customer keys (`bh_cust_…`) come from `POST /customer-keys`.
 
   responses:
@@ -1349,7 +1443,7 @@ components:
         engine: { type: string, example: "billhorse-core 1.0.0" }
         ruleset:
           type: string
-          example: "2026.12.14"
+          example: "2027.01.5"
           description: >-
             Ruleset version (calendar-based YYYY.MM) that produced this report.
             Independent of the engine semver; bumps when validation rules are
@@ -1357,6 +1451,13 @@ components:
             reproducible.
         target: { $ref: "#/components/schemas/TargetCheck" }
         vida: { $ref: "#/components/schemas/VidaCheck" }
+        peppol:
+          type: object
+          description: The Peppol release this report was made with. Only for Peppol invoices with `peppol=next`.
+          required: [release, mandatoryFrom]
+          properties:
+            release: { type: string, example: "3.1.0" }
+            mandatoryFrom: { type: string, format: date, example: "2027-02-22" }
 
     VidaCheck:
       type: object
@@ -1462,10 +1563,12 @@ components:
         xrechnung: { type: boolean, description: "German XRechnung rules (BR-DE) were applied." }
         peppol: { type: boolean, description: "Peppol BIS Billing 3.0 detected — the PEPPOL-* rules were applied (50 rules, plus the national rules of the seller's country). Omitted when false." }
         nlcius: { type: boolean, description: "Dutch SI-UBL 2.0 (NLCIUS) detected — the BR-NL rules were applied. Omitted when false." }
+        ciusRo: { type: boolean, description: "Romanian CIUS-RO detected — the BR-RO and BR-DEC-RO rules were applied. Omitted when false." }
+        hrCius: { type: boolean, description: "Croatian HR-CIUS detected — the HR-BR rules were applied. Omitted when false." }
         aeat: { type: boolean, description: "Spanish UBL specification of the tax agency AEAT detected — BH-ES-17 to BH-ES-19 were applied on top of EN 16931. Omitted when false." }
         uncheckedSpecification:
           type: string
-          example: "urn:cen.eu:en16931:2017#compliant#urn:efactura.mfinante.ro:CIUS-RO:1.0.1"
+          example: "urn:cen.eu:en16931:2017#compliant#urn:feap.gov.pt:CIUS-PT:2.1.1"
           description: |
             Specification identifier (BT-24) of a national rule set Billhorse
             does not know. The invoice was checked against EN 16931 only; the
@@ -1585,6 +1688,7 @@ components:
         addressLine: { type: string, description: "BT-35 / BT-50" }
         city: { type: string, description: "BT-37 / BT-52" }
         postcode: { type: string, description: "BT-38 / BT-53" }
+        subdivision: { type: string, description: "BT-39 / BT-54, region, e.g. RO-CJ. Omitted when the invoice has none." }
         vatId: { type: string, description: "BT-31 / BT-48" }
         taxNumber: { type: string, description: "BT-32" }
         identifier: { type: string, description: "BT-29 / BT-46 (e.g. GLN or supplier number)" }
@@ -1692,7 +1796,7 @@ components:
       properties:
         invoice: { type: string, description: "The invoice as XML text" }
         invoiceBase64: { type: string, description: "Alternatively: XML or hybrid PDF, base64-encoded" }
-        format: { type: string, enum: [cii, ubl, peppol, xrechnung, xrechnung4, nlcius] }
+        format: { type: string, enum: [cii, ubl, peppol, xrechnung, xrechnung4, nlcius, cius-ro, hr-cius] }
         fields:
           type: object
           additionalProperties: { type: string }
@@ -1709,7 +1813,7 @@ components:
       required: [ok, format, xml, changes, fixed, needsInput, rebuilt, before, after]
       properties:
         ok: { type: boolean, description: "The repaired document passes validation (no errors)" }
-        format: { type: string, enum: [cii, ubl, peppol, xrechnung, xrechnung4, nlcius] }
+        format: { type: string, enum: [cii, ubl, peppol, xrechnung, xrechnung4, nlcius, cius-ro, hr-cius] }
         xml: { type: string, description: "The repaired e-invoice" }
         changes:
           type: array
@@ -1738,7 +1842,7 @@ components:
             type: object
             required: [field, count]
             properties:
-              field: { type: string, enum: [BG-DEX-01, BG-DEX-09, BG-3, BT-X-8], description: "Sub invoice line or third party payment of the XRechnung Extension, preceding invoice, or subtotal or information line of ZUGFeRD EXTENDED" }
+              field: { type: string, enum: [BG-DEX-01, BG-DEX-09, BG-3, BT-X-8, HR-BT-1, HR-BT-2, HR-BT-3, HR-BT-4, HR-BT-5, HR-BT-6, HR-BT-7, HR-BT-8, HR-BT-9, HR-BT-10, HR-BT-11, HR-BT-12, HR-BT-13, HR-BT-14, HR-BG-1], description: "Sub invoice line or third party payment of the XRechnung Extension, preceding invoice, subtotal or information line of ZUGFeRD EXTENDED, or Croatian addition (HR-CIUS)" }
               count: { type: integer, example: 13 }
         before: { $ref: "#/components/schemas/Report" }
         after: { $ref: "#/components/schemas/Report" }
@@ -1762,7 +1866,7 @@ components:
         notInvoice:
           type: boolean
           description: True when the document is not an invoice; there is no invoice data then.
-        format: { type: string, enum: [cii, ubl, peppol, xrechnung, xrechnung4, nlcius] }
+        format: { type: string, enum: [cii, ubl, peppol, xrechnung, xrechnung4, nlcius, cius-ro, hr-cius] }
         xml: { type: string, description: The generated e-invoice. }
         invoice: { $ref: "#/components/schemas/Invoice" }
         report: { $ref: "#/components/schemas/Report" }
@@ -1805,12 +1909,13 @@ components:
           items: { $ref: "#/components/schemas/ModelVat" }
         totals: { $ref: "#/components/schemas/ModelTotals" }
         payment: { $ref: "#/components/schemas/ModelPayment" }
+        croatia: { $ref: "#/components/schemas/ModelCroatia" }
         precedingInvoices:
           type: array
           description: |
             Preceding invoice references (BG-3) — for a credit note (type 381)
             or corrected invoice, the invoice it refers to. UBL output
-            (`ubl`, `peppol`, `xrechnung`, `nlcius`) and CII output carry every
+            (`ubl`, `peppol`, `xrechnung`, `nlcius`, `cius-ro`, `hr-cius`) and CII output carry every
             entry. The current ZUGFeRD / Factur-X schema allows several in CII, the
             older CII D16B one, hence the warning `BH-XML-05` for the plain XML.
             `facturae` has room for one.
@@ -1841,6 +1946,29 @@ components:
             reason: { type: string, description: "BT-120, required for E", example: "Kein Ausweis von Umsatzsteuer, § 19 UStG" }
         unitCode: { type: string, description: "BT-130 for lines without `unit_code` in their metadata. Default C62.", example: MON }
         utcOffset: { type: string, description: "Offset for turning Stripe's timestamps into dates. Default UTC.", example: "+01:00" }
+
+    ModelCroatia:
+      type: object
+      description: |
+        Facts that Croatia requires and EN 16931 has no field for. Only used by
+        `format=hr-cius`. Query parameters of the same name win. What is missing
+        is not guessed: the XML is still written, and validating it names the gaps.
+      properties:
+        operatorName: { type: string, description: "HR-BT-4, name or code of the person who issued the invoice. Required." }
+        operatorId: { type: string, description: "HR-BT-5, tax number (OIB) of that person. Required.", example: "11111111119" }
+        issueTime: { type: string, description: "HR-BT-2, time of issue. Required.", example: "10:30:00" }
+        businessProcess: { type: string, description: "BT-23: `P1` to `P12`, or `P99:` and the code of the buyer. Default: follows from the invoice type.", example: P1 }
+        kpdCode: { type: string, description: "KPD product code of all lines without one of their own", example: "62.20.20" }
+        cashAccounting: { type: boolean, description: "HR-BT-15, VAT is due when the invoice is paid" }
+
+    CroatianVatLabel:
+      type: string
+      description: |
+        Croatian VAT label. Default: follows from category and rate. State it for
+        items of category E that do not belong to the taxable amount: `HR:POVNAK`
+        (deposit), `HR:PP` (consumption tax), `HR:PPMV` (special tax on motor
+        vehicles) or `HR:N` (other).
+      enum: ["HR:PDV25", "HR:PDV13", "HR:PDV5", "HR:Z", "HR:K", "HR:G", "HR:AE", "HR:E", "HR:POVNAK", "HR:PP", "HR:PPMV", "HR:O", "HR:N"]
 
     ModelPrecedingInvoice:
       type: object
@@ -1878,6 +2006,7 @@ components:
         line1: { type: string, description: "BT-35 / BT-50" }
         city: { type: string, description: "BT-37 / BT-52" }
         postcode: { type: string, description: "BT-38 / BT-53" }
+        subdivision: { type: string, description: "BT-39 / BT-54, region. Mandatory for `cius-ro` as the code of the county, e.g. RO-CJ." }
         country: { type: string, description: "BT-40 / BT-55, ISO 3166-1" }
 
     ModelContact:
@@ -1899,6 +2028,13 @@ components:
         lineAmount: { type: string, description: "BT-131, decimal string" }
         vatCategory: { type: string, description: "BT-151" }
         vatRate: { type: string, description: "BT-152, percent" }
+        croatia:
+          type: object
+          description: Only used by `format=hr-cius`.
+          properties:
+            kpdCode: { type: string, description: "BT-158 with the list CG: KPD product code", example: "62.20.20" }
+            vatLabel: { $ref: "#/components/schemas/CroatianVatLabel" }
+            exemptionReason: { type: string, description: "HR-BT-13. Default: the reason in `vat`." }
 
     ModelVat:
       type: object
